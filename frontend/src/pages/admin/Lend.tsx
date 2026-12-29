@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Command as CommandPrimitive } from "cmdk";
@@ -91,7 +92,7 @@ const StudentPanel = ({ summary, onLendHeld }: { summary: StudentSummary; onLend
           <p className="text-sm">
             Holding the <span className="capitalize font-medium">{summary.reservation.equipmentName}</span> until {formatClock(summary.reservation.until)}
           </p>
-          <Button size="sm" variant="outline" onClick={() => onLendHeld(summary.reservation!.equipmentId)}>
+          <Button type="button" size="sm" variant="outline" onClick={() => onLendHeld(summary.reservation!.equipmentId)}>
             Choose it
           </Button>
         </div>
@@ -105,6 +106,7 @@ const LendPage = () => {
   const [params, setParams] = useSearchParams();
   const rollInput = useRef<HTMLInputElement>(null);
   const itemSearch = useRef<HTMLInputElement>(null);
+  const lendButton = useRef<HTMLButtonElement>(null);
 
   const [roll, setRoll] = useState(params.get("roll") ?? "");
   const [lookupRoll, setLookupRoll] = useState<string | null>(null);
@@ -211,8 +213,23 @@ const LendPage = () => {
     onSettled: refresh,
   });
 
+  /** Moves on to the Lend button, so 1-4 pick the duration and Enter lends instead of going to the item search */
+  const chooseItem = (id: string) => {
+    // The list grows back to full height first, so focusing scrolls the button to where it ends up
+    flushSync(() => {
+      setEquipmentId(id);
+      setItemQuery("");
+      setErrors((e) => ({ ...e, equipmentId: "" }));
+    });
+    lendButton.current?.focus();
+  };
+
+  /** After the roll number. An item that is already chosen skips the search, where Enter would replace it. */
+  const focusNext = useCallback(() => (equipmentId ? lendButton : itemSearch).current?.focus(), [equipmentId]);
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
+    if (lend.isPending) return;
     const result = validate(lendSchema, { rollNo: roll, equipmentId, durationMinutes: duration });
     setErrors(result.errors ?? {});
     if (!result.data) {
@@ -231,9 +248,9 @@ const LendPage = () => {
     (value: string) => {
       setRoll(value);
       lookUp(value);
-      setTimeout(() => itemSearch.current?.focus(), 0);
+      setTimeout(focusNext, 0);
     },
-    [lookUp]
+    [lookUp, focusNext]
   );
 
   const dueAt = new Date(Date.now() + duration * 60_000);
@@ -266,7 +283,7 @@ const LendPage = () => {
                       // Barcode scanners type the number and press Enter: look the student up, then move on
                       if (e.key === "Enter") {
                         e.preventDefault();
-                        if (lookUp(roll)) itemSearch.current?.focus();
+                        if (lookUp(roll)) focusNext();
                       }
                     }}
                     onBlur={() => roll.trim() && !lookupRoll && lookUp(roll)}
@@ -286,7 +303,7 @@ const LendPage = () => {
                 (summary.isLoading ? (
                   <ListSkeleton rows={1} rowClassName="h-24" />
                 ) : summary.data ? (
-                  <StudentPanel summary={summary.data} onLendHeld={(id) => setEquipmentId(id)} />
+                  <StudentPanel summary={summary.data} onLendHeld={chooseItem} />
                 ) : null)}
 
               <div className="space-y-2">
@@ -314,11 +331,7 @@ const LendPage = () => {
                         <CommandPrimitive.Item
                           key={item.id}
                           value={item.id}
-                          onSelect={() => {
-                            setEquipmentId(item.id);
-                            setItemQuery("");
-                            setErrors((e) => ({ ...e, equipmentId: "" }));
-                          }}
+                          onSelect={() => chooseItem(item.id)}
                           className={cn(
                             "flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-2 text-sm outline-none data-[selected=true]:bg-accent",
                             equipmentId === item.id && "font-semibold"
@@ -375,7 +388,16 @@ const LendPage = () => {
                 </div>
               )}
 
-              <Button id="lend-submit" type="submit" className="w-full" disabled={lend.isPending}>
+              <Button
+                ref={lendButton}
+                id="lend-submit"
+                type="submit"
+                className="w-full aria-disabled:opacity-50"
+                // Not `disabled`, which would drop the focus: after an error, Enter tries again
+                aria-disabled={lend.isPending}
+                // The Enter that picked the item may still be held down when focus lands here
+                onKeyDown={(e) => e.repeat && e.preventDefault()}
+              >
                 {lend.isPending ? "Lending…" : chosen ? `Lend the ${chosen.name}` : "Lend equipment"}
               </Button>
             </form>

@@ -21,8 +21,8 @@ const Login = () => {
 
           <p className="mt-6 text-lg text-muted-foreground max-w-[34ch]">
             The equipment counter at IIIT Allahabad's Student Activity Center, online. Check
-            what's free before you walk over, see who has the rest, and find someone to play
-            with.
+            what's free before you walk over, see when the rest is due back, and find someone to
+            play with.
           </p>
 
           <div className="mt-10 flex flex-col gap-4 sm:flex-row sm:items-center">

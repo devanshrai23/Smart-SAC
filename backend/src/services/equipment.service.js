@@ -49,42 +49,52 @@ export const announceEquipmentChange = (equipmentId, userIds = []) => {
 
 // ---------------------------------------------------------------- views
 
-const equipmentInclude = {
-  games: { select: { id: true, name: true } },
-  user: { select: { id: true, fullname: true, phone_number: true } },
-  reservedBy: { select: { id: true, fullname: true, roll_no: true } },
-};
+const gamesInclude = { games: { select: { id: true, name: true } } };
 
+/** Safe for everyone to see: who has or holds the item is added only for staff */
 const baseView = (item, now) => ({
   id: item.id,
   name: item.name,
   status: item.status,
   games: item.games ?? [],
-  holder:
-    item.status === "in_use"
-      ? { name: item.user?.fullname ?? null, rollNo: item.roll_no, phone: item.user?.phone_number ?? null }
-      : null,
   issuedAt: item.status === "in_use" ? item.issuedAt : null,
   dueAt: item.status === "in_use" ? item.dueAt : null,
   overdue: item.status === "in_use" && Boolean(item.dueAt) && item.dueAt < now,
 });
 
-/** What students see: whether a free item is held, and whether the hold is theirs, never who holds it */
-export const listEquipmentForStudent = async (userId, now = new Date()) => {
-  const items = await prisma.equipment.findMany({ include: equipmentInclude, orderBy: { name: "asc" } });
+/** What students see: whether an item is out or held, and whether that's them, never who else it is */
+export const listEquipmentForStudent = async (user, now = new Date()) => {
+  const items = await prisma.equipment.findMany({ include: gamesInclude, orderBy: { name: "asc" } });
+  // Loans are kept by roll number, so one made before the student signed up counts as theirs too
+  const rollNo = normalizeRollNo(user.roll_no);
   return items.map((item) => {
     const hold = liveHold(item, now);
-    return { ...baseView(item, now), reservation: hold ? { mine: hold.userId === userId, until: hold.until } : null };
+    return {
+      ...baseView(item, now),
+      borrowedByMe: item.status === "in_use" && item.roll_no === rollNo,
+      reservation: hold ? { mine: hold.userId === user.id, until: hold.until } : null,
+    };
   });
 };
 
 /** What staff see: who holds what */
 export const listEquipmentForStaff = async (now = new Date()) => {
-  const items = await prisma.equipment.findMany({ include: equipmentInclude, orderBy: { name: "asc" } });
+  const items = await prisma.equipment.findMany({
+    include: {
+      ...gamesInclude,
+      user: { select: { fullname: true, phone_number: true } },
+      reservedBy: { select: { id: true, fullname: true, roll_no: true } },
+    },
+    orderBy: { name: "asc" },
+  });
   return items.map((item) => {
     const hold = liveHold(item, now);
     return {
       ...baseView(item, now),
+      holder:
+        item.status === "in_use"
+          ? { name: item.user?.fullname ?? null, rollNo: item.roll_no, phone: item.user?.phone_number ?? null }
+          : null,
       reservation: hold
         ? { until: hold.until, userId: hold.userId, name: hold.user?.fullname ?? null, rollNo: hold.user?.roll_no ?? null }
         : null,

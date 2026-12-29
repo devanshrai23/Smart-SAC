@@ -107,8 +107,7 @@ const describeTag = (item: StudentEquipmentItem, hold: StudentEquipmentItem["res
   if (hold) return `${item.name}: reserved until ${formatClock(hold.until)}.`;
   if (item.status === "available") return `${item.name}: free.`;
   if (item.status === "broken") return `${item.name}: broken.`;
-  const who = item.holder?.name ?? item.holder?.rollNo ?? "someone";
-  return `${item.name}: out with ${who}. ${item.dueAt ? formatDue(item.dueAt) : ""}`;
+  return `${item.name}: ${item.borrowedByMe ? "you have it" : "out"}. ${item.dueAt ? formatDue(item.dueAt) : ""}`;
 };
 
 interface RackProps {
@@ -121,21 +120,18 @@ interface RackProps {
   holdingSomething?: boolean;
   /** Borrowing is blocked: Reserve buttons are disabled with this reason */
   blockedReason?: string | null;
-  /** The signed-in student's roll number, to mark items they have out */
-  myRollNo?: string;
 }
 
 /**
- * The desk's rack as tags: free items are chalk white, items out are court green with who has
- * them and when they're due, broken items are taped off with a dashed clay border. A free item
- * held by this student gets the yellow court-line border.
+ * The desk's rack as tags: free items are chalk white, items out are court green with when they're
+ * due, broken items are taped off with a dashed clay border. A free item held by this student gets
+ * the yellow court-line border.
  */
-export const EquipmentRack = ({ items, onReserve, onCancel, pendingId, holdingSomething, blockedReason, myRollNo }: RackProps) => (
+export const EquipmentRack = ({ items, onReserve, onCancel, pendingId, holdingSomething, blockedReason }: RackProps) => (
   <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
     {items.map((item) => {
       const hold = item.status === "available" ? item.reservation : null;
       const pending = pendingId === item.id;
-      const mineOut = item.status === "in_use" && myRollNo && item.holder?.rollNo === myRollNo;
       const reserveDisabledReason = blockedReason ?? (holdingSomething ? "You can hold one item at a time" : null);
       return (
         <li
@@ -210,15 +206,10 @@ export const EquipmentRack = ({ items, onReserve, onCancel, pendingId, holdingSo
             </span>
           )}
           {item.status === "in_use" && (
-            <span className="text-sm text-court-muted" aria-hidden={!item.holder?.phone}>
-              <span className="block text-court-foreground">{mineOut ? "You have it" : item.holder?.name ?? item.holder?.rollNo ?? "Out"}</span>
+            <span className="text-sm text-court-muted" aria-hidden>
+              <span className="block text-court-foreground">{item.borrowedByMe ? "You have it" : "Out"}</span>
               {item.dueAt && (
                 <span className={cn("block tabular", item.overdue && "text-court-line font-medium")}>{formatDue(item.dueAt)}</span>
-              )}
-              {!mineOut && item.holder?.phone && (
-                <a href={`tel:${item.holder.phone}`} className="tabular underline-offset-4 hover:underline hover:text-court-foreground" aria-label={`Call ${item.holder.name ?? "them"}`}>
-                  {item.holder.phone}
-                </a>
               )}
             </span>
           )}

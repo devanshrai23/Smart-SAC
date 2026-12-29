@@ -18,17 +18,19 @@ export interface EquipmentItem {
   name: string;
   status: EquipmentStatus;
   games: Game[];
-  holder: Holder | null;
   issuedAt: string | null;
   dueAt: string | null;
   overdue: boolean;
 }
 
 export interface StudentEquipmentItem extends EquipmentItem {
+  /** Out, and lent to this student. Who has it otherwise is never sent to students. */
+  borrowedByMe: boolean;
   reservation: { mine: boolean; until: string } | null;
 }
 
 export interface StaffEquipmentItem extends EquipmentItem {
+  holder: Holder | null;
   reservation: { until: string; userId: string; name: string | null; rollNo: string | null } | null;
 }
 

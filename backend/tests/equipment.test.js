@@ -143,6 +143,34 @@ describe("lending and returning", () => {
     expect((await prisma.loan.findFirst({ where: { equipmentId: item.id } })).fromReservation).toBe(true);
   });
 
+  it("tells students an item is out, never who has it, and tells the borrower it's theirs", async () => {
+    const [borrower, other] = [await createStudent({ fullname: "Aarav Mehta" }), await createStudent()];
+    const item = await createItem();
+    const desk = await signInStaff(await createStaff());
+    expect((await lend(desk, { equipmentId: item.id, rollNo: borrower.roll_no })).status).toBe(200);
+
+    const seenBy = async (student) => (await (await signInStudent(student)).get("/api/v1/users/dashboard")).body.data;
+    const othersView = await seenBy(other);
+    expect(othersView.equipment[0]).toMatchObject({ status: "in_use", borrowedByMe: false, dueAt: expect.any(String) });
+    for (const detail of [borrower.id, borrower.fullname, borrower.roll_no, borrower.phone_number]) {
+      expect(JSON.stringify(othersView)).not.toContain(detail);
+    }
+    expect((await seenBy(borrower)).equipment[0].borrowedByMe).toBe(true);
+
+    // The desk still needs the name and number to chase a late item
+    const deskView = (await desk.get("/api/v1/admin/get-equipment")).body.data[0];
+    expect(deskView.holder).toEqual({ name: borrower.fullname, rollNo: borrower.roll_no, phone: borrower.phone_number });
+  });
+
+  it("marks an item as the student's own when it was lent before they signed up", async () => {
+    const item = await createItem();
+    const desk = await signInStaff(await createStaff());
+    await lend(desk, { equipmentId: item.id, rollNo: "IIT2099777" });
+    const student = await createStudent({ roll_no: "IIT2099777" });
+    const view = (await (await signInStudent(student)).get("/api/v1/users/dashboard")).body.data.equipment[0];
+    expect(view.borrowedByMe).toBe(true);
+  });
+
   it("validates the lend form", async () => {
     const desk = await signInStaff(await createStaff());
     const res = await desk.post("/api/v1/admin/lend-equipment").send({ equipmentId: "x", rollNo: "!", durationMinutes: 5 });

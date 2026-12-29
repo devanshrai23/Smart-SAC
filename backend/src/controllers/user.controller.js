@@ -304,7 +304,7 @@ export const dashboardDetails = async (req, res) => {
     prisma.message.count({ where: unreadMessageWhere(userId) }),
     countOpenTicketsForUser(userId),
     prisma.notification.count({ where: { userId, readAt: null } }),
-    listEquipmentForStudent(userId, now),
+    listEquipmentForStudent(req.user, now),
     prisma.announcement.findMany({ orderBy: { createdAt: "desc" }, take: 2 }),
     getStanding(normalizeRollNo(req.user.roll_no), now),
   ]);

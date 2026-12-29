@@ -197,7 +197,6 @@ const StudentDashboard = () => {
                     pendingId={pendingId}
                     holdingSomething={holdingSomething}
                     blockedReason={standing?.blocked ? standing.message : null}
-                    myRollNo={user?.roll_no.toUpperCase()}
                   />
                 ) : search ? (
                   <EmptyState
@@ -213,7 +212,7 @@ const StudentDashboard = () => {
                     title="Nothing is free right now"
                     action={
                       <Button variant="outline" size="sm" onClick={() => setFilter("all")}>
-                        See who has what
+                        Show all equipment
                       </Button>
                     }
                   >

@@ -86,6 +86,7 @@ const remindDueSoon = async (now) => {
       title: `The ${loan.equipment.name} is due back at ${formatClock(loan.dueAt)}`,
       body: "Return it to the SAC desk on time to keep borrowing.",
       link: "/student/profile",
+      email: true,
     });
   }
   return loans.length;
@@ -105,6 +106,7 @@ const flagOverdue = async (now) => {
         title: `The ${loan.equipment.name} is overdue`,
         body: `It was due at ${formatClock(loan.dueAt)}. Return it to the SAC desk; you can't borrow anything else until you do.`,
         link: "/student/profile",
+        email: true,
       });
     }
   }

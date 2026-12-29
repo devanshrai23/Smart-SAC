@@ -12,13 +12,13 @@ Developed as a DBMS group project.
 - **Sign up with an institute email.** Only student addresses (`<roll number>@iiita.ac.in`); the email is confirmed with a 6-digit code before the first sign-in. The roll number comes from a student email (`iit2023001@…` is `IIT2023001`) and can't be changed afterwards, because loans and borrowing blocks are kept by it.
 - **Equipment rack.** Every item with its state: free, held, out (with when it's due back) or broken. Students never see who has an item. Updates live.
 - **Reservations.** Hold a free item for 15 minutes, one at a time, then collect it at the desk. Reminders before a hold ends.
-- **Due times and reminders.** Each loan has a due time; students get a reminder 15 minutes before and a notice if it goes overdue.
+- **Due times and reminders.** Each loan has a due time; students get a reminder 15 minutes before and a notice if it goes overdue, in the app and by email.
 - **Borrowing standing.** Late returns are counted over 30 days (returns within 10 minutes of the due time don't count). Three late returns, or any overdue item, pause borrowing for a week, and the student can see why.
 - **Rooms.** Book the music room, drama room and others in whole-hour slots, up to two hours at a time and a week ahead.
 - **Busy times.** How many items are out at each hour of a typical day, calculated from real checkouts, per game.
 - **Tickets.** Report broken equipment or ask for new equipment, then follow a timeline of status changes and replies from the desk.
 - **Chat and Find players.** Message other students, see unread counts and read receipts, and find people by the games they play.
-- **Notifications.** In-app notifications for holds, due times, ticket replies, room changes and announcements.
+- **Notifications.** In-app notifications for holds, due times, ticket replies, room changes and announcements. Due times also go out by email.
 - **Delete my account.** From the Profile page, with the password. Messages, tickets, bookings and notifications go with it; loans stay under the roll number, and nothing may be out at the time.
 
 ### Desk staff
@@ -87,6 +87,8 @@ npm run dev                   # http://localhost:5173
 ### Email in development
 Leave `EMAIL_USER` / `EMAIL_PASS` empty and verification and reset codes are printed in the backend log instead of emailed. For real email with Gmail, use an [App Password](https://support.google.com/accounts/answer/185833).
 
+Due-time emails are sent only with `NODE_ENV=production`; anywhere else the log says one was skipped. The demo students have real-looking `@iiita.ac.in` addresses, so leave the SMTP settings empty on any production server with demo data.
+
 ### Staff accounts
 Staff aren't created through sign-up. Add the email to `ADMIN_EMAILS` in `backend/.env`, then register at `/admin/register`: a 6-digit code goes to that address, and the password is set only with it. Staff who forget their password use the same page: the code sets a new one and signs out every device. Removing an email from the list signs that account out and stops it signing in again.
 
@@ -115,7 +117,7 @@ Backend settings are validated at startup (`backend/src/config/env.js`); the ser
 | `ACCESS_TOKEN_EXPIRY`, `REFRESH_TOKEN_EXPIRY` | Session lengths (default 15m and 10d; the app refreshes silently) |
 | `CORS_ORIGIN` | Comma-separated frontend origins; the only other sites allowed to make changes (see Security) |
 | `ADMIN_EMAILS` | Emails that may be staff accounts; removing one takes away its access |
-| `SMTP_HOST`, `SMTP_PORT`, `EMAIL_USER`, `EMAIL_PASS` | Outgoing email |
+| `SMTP_HOST`, `SMTP_PORT`, `EMAIL_USER`, `EMAIL_PASS` | Outgoing email: codes, due-time reminders and new tickets |
 | `SPORTS_HEAD_EMAIL` | Receives new tickets by email |
 | `APP_TIMEZONE` | The SAC's time zone (default `Asia/Kolkata`) |
 | `SENTRY_DSN` | Optional error tracking |

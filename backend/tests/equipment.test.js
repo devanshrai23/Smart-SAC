@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createItem,
   createPastLoan,
@@ -11,6 +11,7 @@ import {
 } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 import { subscribe } from "../src/lib/events.js";
+import { zonedParts, zonedTimeToDate } from "../src/lib/time.js";
 import { LATE_GRACE_MINUTES, LATE_RETURN_LIMIT } from "../src/config/policy.js";
 
 beforeEach(resetDatabase);
@@ -240,5 +241,61 @@ describe("borrowing standing", () => {
     const dash = await desk.get("/api/v1/admin/dashboard");
     expect(dash.body.data.counts.overdue).toBe(1);
     expect(dash.body.data.overdue[0].rollNo).toBe(student.roll_no);
+  });
+});
+
+describe("opening hours (6 AM to 10 PM)", () => {
+  const today = new Date();
+  const clock = (hour, minute = 0) => zonedTimeToDate({ ...zonedParts(today), hour, minute });
+  const setClock = (...time) => vi.setSystemTime(clock(...time));
+  afterEach(() => vi.setSystemTime(today));
+
+  it("makes a loan due by closing time", async () => {
+    setClock(21, 30);
+    const desk = await signInStaff(await createStaff());
+    const dueAfter = async (name, durationMinutes) => {
+      const item = await createItem(name);
+      const res = await lend(desk, { equipmentId: item.id, rollNo: "IIT2099999", durationMinutes });
+      expect(res.status).toBe(200);
+      return new Date(res.body.data.loan.dueAt);
+    };
+
+    expect(await dueAfter("racket 1", 120)).toEqual(clock(22));
+    // Seconds have passed since 9:30 PM, so compare to the minute
+    expect(zonedParts(await dueAfter("racket 2", 15))).toMatchObject({ hour: 21, minute: 45 });
+  });
+
+  it("lets staff who are still at the desk lend after closing, for the time they pick", async () => {
+    setClock(22, 30);
+    const desk = await signInStaff(await createStaff());
+    const item = await createItem();
+    const res = await lend(desk, { equipmentId: item.id, rollNo: "IIT2099999", durationMinutes: 60 });
+    expect(zonedParts(new Date(res.body.data.loan.dueAt))).toMatchObject({ hour: 23, minute: 30 });
+  });
+
+  it("ends a hold at closing time", async () => {
+    setClock(21, 50);
+    const student = await signInStudent(await createStudent());
+    const item = await createItem();
+    const res = await student.post("/api/v1/users/reserve-equipment").send({ equipmentId: item.id });
+    expect(res.status).toBe(200);
+    expect(new Date(res.body.data.reservedUntil)).toEqual(clock(22));
+  });
+
+  it.each([
+    [22, 0, 409],
+    [3, 0, 409],
+    [5, 59, 409],
+    [6, 0, 200],
+  ])("at %i:%i answers a hold with %i", async (hour, minute, status) => {
+    setClock(hour, minute);
+    const student = await signInStudent(await createStudent());
+    const item = await createItem();
+    const res = await student.post("/api/v1/users/reserve-equipment").send({ equipmentId: item.id });
+    expect(res.status).toBe(status);
+    if (status === 409) {
+      expect(res.body.message).toBe("The SAC is closed. You can reserve between 6:00 and 22:00.");
+      expect((await prisma.equipment.findUnique({ where: { id: item.id } })).reservedById).toBeNull();
+    }
   });
 });

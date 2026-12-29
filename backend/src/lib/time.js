@@ -1,4 +1,5 @@
 import { env } from "../config/env.js";
+import { MINUTE, SAC_CLOSE_HOUR, SAC_OPEN_HOUR } from "../config/policy.js";
 
 // Small time-zone helpers built on Intl, so room slots and charts follow the SAC's local clock
 // whatever time zone the server runs in.
@@ -68,6 +69,16 @@ export const startOfLocalHour = (date, timeZone = env.APP_TIMEZONE) => {
   const p = zonedParts(date, timeZone);
   return zonedTimeToDate({ year: p.year, month: p.month, day: p.day, hour: p.hour }, timeZone);
 };
+
+/** When the SAC closes today, or null while it's closed */
+export const closesAt = (now = new Date()) => {
+  const { year, month, day, hour } = zonedParts(now);
+  return hour >= SAC_OPEN_HOUR && hour < SAC_CLOSE_HOUR ? zonedTimeToDate({ year, month, day, hour: SAC_CLOSE_HOUR }) : null;
+};
+
+/** `minutes` from now, or closing time if that's sooner: nobody can bring or collect an item after that */
+export const untilClosing = (minutes, now = new Date()) =>
+  new Date(Math.min(now.getTime() + minutes * MINUTE, closesAt(now)?.getTime() ?? Infinity));
 
 /** "6:30 PM" in the SAC's time zone, for notification text */
 export const formatClock = (date, timeZone = env.APP_TIMEZONE) =>

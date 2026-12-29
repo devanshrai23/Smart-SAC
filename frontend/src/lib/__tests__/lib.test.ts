@@ -3,7 +3,7 @@ import { lendSchema, password, registerSchema, rollNo, validate } from "@/lib/sc
 import { formatDue, formatHour, formatMinutes, normalizeStatus } from "@/lib/format";
 import { bookableHours, buildSlots } from "@/lib/rooms";
 import { extractRollNo } from "@/lib/roll";
-import { zonedTimeToDate } from "@/lib/time";
+import { closesAt, untilClosing, zonedTimeToDate } from "@/lib/time";
 import type { Room } from "@/lib/types";
 
 describe("form rules", () => {
@@ -120,5 +120,22 @@ describe("ID card scanning", () => {
     expect(extractRollNo("Name: Riya Sharma | Roll: iit2023042 | Batch 2023")).toBe("IIT2023042");
     expect(extractRollNo("https://example.org/verify?id=MML2022010")).toBe("MML2022010");
     expect(extractRollNo("Hello world, this is not a roll")).toBeNull();
+  });
+});
+
+describe("opening hours", () => {
+  const at = (hour: number, minute = 0) => zonedTimeToDate({ year: 2026, month: 10, day: 12, hour, minute });
+
+  it("knows when the SAC closes, and when it's already closed", () => {
+    expect(closesAt(at(6))).toEqual(at(22));
+    expect(closesAt(at(21, 59))).toEqual(at(22));
+    expect(closesAt(at(22))).toBeNull();
+    expect(closesAt(at(5, 59))).toBeNull();
+  });
+
+  it("cuts a loan or hold to closing time", () => {
+    expect(untilClosing(60, at(12))).toEqual(at(13));
+    expect(untilClosing(120, at(21, 30))).toEqual(at(22));
+    expect(untilClosing(60, at(22, 30))).toEqual(at(23, 30));
   });
 });

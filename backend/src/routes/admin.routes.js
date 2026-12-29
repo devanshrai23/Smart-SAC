@@ -94,7 +94,7 @@ get("/get-usage", { summary: "Average items out per hour over recent days", auth
 // ---------------------------------------------------------------- equipment
 
 get("/get-equipment", { summary: "Every item with holder, due time and any hold", auth: "admin", tags: ["Equipment"] }, features.getEquipmentForStaff);
-post("/lend-equipment", { summary: "Lend a free item to a roll number until a due time", auth: "admin", body: LendBody, tags: ["Equipment"] }, features.lendEquipment);
+post("/lend-equipment", { summary: "Lend a free item to a roll number until a due time (closing time at the latest)", auth: "admin", body: LendBody, tags: ["Equipment"] }, features.lendEquipment);
 post("/return-equipment", { summary: "Mark an item returned; reports whether it was late", auth: "admin", body: EquipmentIdBody, tags: ["Equipment"] }, features.returnEquipment);
 post("/set-equipment-status", { summary: "Mark an item free or broken", auth: "admin", body: SetStatusBody, tags: ["Equipment"] }, features.setEquipmentStatus);
 post("/release-reservation", { summary: "Release a student's hold on an item", auth: "admin", body: EquipmentIdBody, tags: ["Equipment"] }, features.releaseReservation);

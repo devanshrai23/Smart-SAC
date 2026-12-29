@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "@/lib/api";
@@ -119,5 +119,18 @@ describe("Lending with the keyboard", () => {
     // fireEvent returns false when the key's default action (pressing the button) was prevented
     expect(fireEvent.keyDown(lendButton(), { key: "Enter", repeat: true })).toBe(false);
     expect(fireEvent.keyDown(lendButton(), { key: "Enter" })).toBe(true);
+  });
+});
+
+describe("Due time shown before lending", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("stops at closing time and says why", async () => {
+    // 9:15 PM at the SAC, which closes at 10 PM
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-12T15:45:00Z") });
+    await openDesk();
+    expect(screen.getByText(/due back at/i)).toHaveTextContent("Due back at 10:00 PM, when the SAC closes.");
+    await userEvent.click(screen.getByRole("button", { name: /^30 min/ }));
+    expect(screen.getByText(/due back at/i)).toHaveTextContent("Due back at 9:45 PM. Keys");
   });
 });

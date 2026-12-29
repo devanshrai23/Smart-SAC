@@ -192,8 +192,9 @@ Defined once in `backend/src/config/policy.js`:
 
 | Rule | Value |
 |---|---|
-| Reservation hold | 15 minutes, one at a time |
-| Lend duration | 15 minutes to 8 hours |
+| Opening hours | 6:00 to 22:00, every day |
+| Reservation hold | 15 minutes, one at a time; only while the SAC is open, and never past closing |
+| Lend duration | 15 minutes to 8 hours, due by closing at the latest; a loan made after closing keeps the time staff picked |
 | Late-return grace | 10 minutes |
 | Borrowing block | 3 late returns in 30 days, for 7 days; or while anything is overdue |
 | Room bookings | Whole hours, 6:00 to 22:00, up to 2 hours, up to 7 days ahead, 2 upcoming per student; the hour under way can still be booked |

@@ -1,4 +1,5 @@
 import { SAC_TIME_ZONE } from "@/lib/config";
+import { SAC_CLOSE_HOUR, SAC_OPEN_HOUR } from "@/lib/policy";
 
 // Wall-clock conversion in the SAC's time zone (mirrors backend/src/lib/time.js).
 
@@ -53,6 +54,16 @@ export const zonedTimeToDate = (
   const first = guess - offsetAt(new Date(guess), timeZone);
   return new Date(guess - offsetAt(new Date(first), timeZone));
 };
+
+/** When the SAC closes today, or null while it's closed */
+export const closesAt = (now = new Date()) => {
+  const { year, month, day, hour } = zonedParts(now);
+  return hour >= SAC_OPEN_HOUR && hour < SAC_CLOSE_HOUR ? zonedTimeToDate({ year, month, day, hour: SAC_CLOSE_HOUR }) : null;
+};
+
+/** `minutes` from now, or closing time if that's sooner: when the server will end a loan or hold */
+export const untilClosing = (minutes: number, now = new Date()) =>
+  new Date(Math.min(now.getTime() + minutes * 60_000, closesAt(now)?.getTime() ?? Infinity));
 
 export const parseDateKey = (key: string) => {
   const [year, month, day] = key.split("-").map(Number);

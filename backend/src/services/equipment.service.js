@@ -1,11 +1,19 @@
 import { prisma } from "../db/index.js";
 import { ApiError } from "../utils/ApiError.js";
 import { publish } from "../lib/events.js";
-import { formatClock } from "../lib/time.js";
+import { closesAt, formatClock, untilClosing } from "../lib/time.js";
 import { normalizeRollNo } from "../utils/auth.js";
 import { notify } from "./notifications.service.js";
 import { getStanding } from "./standing.service.js";
-import { DAY, HISTORY_RETENTION_DAYS, LATE_GRACE_MINUTES, MINUTE, RESERVATION_MINUTES } from "../config/policy.js";
+import {
+  DAY,
+  HISTORY_RETENTION_DAYS,
+  LATE_GRACE_MINUTES,
+  MINUTE,
+  RESERVATION_MINUTES,
+  SAC_CLOSE_HOUR,
+  SAC_OPEN_HOUR,
+} from "../config/policy.js";
 
 const historyExpiry = (now) => new Date(now.getTime() + HISTORY_RETENTION_DAYS * DAY);
 
@@ -104,7 +112,7 @@ export const listEquipmentForStaff = async (now = new Date()) => {
 
 // ---------------------------------------------------------------- staff actions
 
-/** Lend a free item to a roll number for `durationMinutes`. Staff may override a borrowing block. */
+/** Lend a free item to a roll number for `durationMinutes`, or until closing. Staff may override a borrowing block. */
 export const lendEquipment = async ({ equipmentId, rollNo, durationMinutes, adminId, overrideBlock = false }) => {
   const now = new Date();
   const standing = await getStanding(rollNo, now);
@@ -128,7 +136,7 @@ export const lendEquipment = async ({ equipmentId, rollNo, durationMinutes, admi
       );
     }
 
-    const dueAt = new Date(now.getTime() + durationMinutes * MINUTE);
+    const dueAt = untilClosing(durationMinutes, now);
     const loan = await tx.loan.create({
       data: {
         equipmentId,
@@ -268,13 +276,16 @@ export const releaseReservation = async ({ equipmentId }) => {
 
 // ---------------------------------------------------------------- student actions
 
-/** Hold a free item for RESERVATION_MINUTES so the student can walk to the desk. One hold at a time. */
+/** Hold a free item for RESERVATION_MINUTES, or until closing, so the student can walk to the desk. One hold at a time. */
 export const reserveEquipment = async ({ equipmentId, user }) => {
   const now = new Date();
+  if (!closesAt(now)) {
+    throw new ApiError(409, `The SAC is closed. You can reserve between ${SAC_OPEN_HOUR}:00 and ${SAC_CLOSE_HOUR}:00.`);
+  }
   const standing = await getStanding(normalizeRollNo(user.roll_no), now);
   if (standing.blocked) throw blockedError(standing);
 
-  const reservedUntil = new Date(now.getTime() + RESERVATION_MINUTES * MINUTE);
+  const reservedUntil = untilClosing(RESERVATION_MINUTES, now);
   await prisma.$transaction(async (tx) => {
     // Serialise this student's reservations, so requests sent at once can't each pass the one-hold check
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;

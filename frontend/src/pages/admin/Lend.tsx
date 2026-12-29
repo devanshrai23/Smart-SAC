@@ -15,6 +15,7 @@ import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { ScanIdDialog } from "@/components/ScanIdDialog";
 import { LendHoldDialog } from "@/components/LendHoldDialog";
+import { DueBack } from "@/components/DueBack";
 import { Field, fieldProps } from "@/components/Field";
 import { EmptyState, ListSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -253,8 +254,6 @@ const LendPage = () => {
     [lookUp, focusNext]
   );
 
-  const dueAt = new Date(Date.now() + duration * 60_000);
-
   return (
     <div className="min-h-screen bg-background">
       <Navbar role="admin" />
@@ -370,7 +369,7 @@ const LendPage = () => {
                   ))}
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Due back at <span className="text-foreground tabular">{formatClock(dueAt)}</span>. Keys 1 to {LEND_PRESETS.length} pick a duration.
+                  <DueBack minutes={duration} />. Keys 1 to {LEND_PRESETS.length} pick a duration.
                 </p>
               </fieldset>
 

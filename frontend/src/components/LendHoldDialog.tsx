@@ -6,6 +6,7 @@ import { qk } from "@/lib/queryKeys";
 import { formatClock, formatDue, formatMinutes } from "@/lib/format";
 import { LEND_PRESETS } from "@/lib/policy";
 import type { StaffEquipmentItem, StudentSummary } from "@/lib/types";
+import { DueBack } from "@/components/DueBack";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -69,7 +70,6 @@ export const LendHoldDialog = ({ item, onClose }: Props) => {
   });
 
   const blocked = Boolean(summary.data?.standing.blocked);
-  const dueAt = new Date(Date.now() + duration * 60_000);
 
   return (
     <Dialog open={Boolean(item)} onOpenChange={(open) => !open && onClose()}>
@@ -144,7 +144,7 @@ export const LendHoldDialog = ({ item, onClose }: Props) => {
                 ))}
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
-                Due back at <span className="text-foreground tabular">{formatClock(dueAt)}</span>
+                <DueBack minutes={duration} />
               </p>
             </fieldset>
 

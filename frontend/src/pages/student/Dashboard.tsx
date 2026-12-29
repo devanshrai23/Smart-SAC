@@ -5,8 +5,9 @@ import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
-import { formatClock, formatDayClock } from "@/lib/format";
-import { RESERVATION_MINUTES } from "@/lib/policy";
+import { formatClock, formatDayClock, formatHour } from "@/lib/format";
+import { RESERVATION_MINUTES, SAC_CLOSE_HOUR, SAC_OPEN_HOUR } from "@/lib/policy";
+import { closesAt, untilClosing } from "@/lib/time";
 import type { CurrentStudent, Player, StudentDashboard as DashboardData, StudentEquipmentItem } from "@/lib/types";
 import { useAuth } from "@/context/AuthContext";
 import Navbar from "@/components/Navbar";
@@ -69,13 +70,13 @@ const StudentDashboard = () => {
   };
 
   const reserve = useMutation({
-    mutationFn: (equipmentId: string) => api.post("/users/reserve-equipment", { equipmentId }),
+    mutationFn: (equipmentId: string) => api.post<{ reservedUntil: string }>("/users/reserve-equipment", { equipmentId }),
     onMutate: async (equipmentId) => {
       await queryClient.cancelQueries({ queryKey: qk.studentDashboard });
-      const until = new Date(Date.now() + RESERVATION_MINUTES * 60_000).toISOString();
+      const until = untilClosing(RESERVATION_MINUTES).toISOString();
       return updateRack((items) => items.map((i) => (i.id === equipmentId ? { ...i, reservation: { mine: true, until } } : i)));
     },
-    onSuccess: () => toast.success(`Held for ${RESERVATION_MINUTES} minutes`, { description: "Collect it from the SAC desk with your ID." }),
+    onSuccess: ({ reservedUntil }) => toast.success(`Held until ${formatClock(reservedUntil)}`, { description: "Collect it from the SAC desk with your ID." }),
     onError: (_e, _id, context) => rollback(context),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: qk.studentDashboard });
@@ -112,6 +113,7 @@ const StudentDashboard = () => {
     .filter((e) => !search || e.name.toLowerCase().includes(search))
     .sort((a, b) => rackOrder[a.status] - rackOrder[b.status]);
   const standing = data?.standing;
+  const closed = !closesAt();
   const bookings = me.data?.roomBookings ?? [];
   const announcements = data?.announcements ?? [];
   const openTickets = data?.openTickets ?? 0;
@@ -137,6 +139,15 @@ const StudentDashboard = () => {
           <div className="mb-8 border-l-4 border-destructive bg-destructive/10 rounded-r-md px-4 py-3 max-w-3xl" role="status">
             <p className="font-medium">You can't reserve or borrow right now</p>
             <p className="mt-0.5 text-sm text-muted-foreground">{standing.message}</p>
+          </div>
+        )}
+
+        {closed && (
+          <div className="mb-8 border-l-4 border-line bg-card rounded-r-md px-4 py-3 max-w-3xl" role="status">
+            <p className="font-medium">The SAC is closed</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              You can reserve between {formatHour(SAC_OPEN_HOUR)} and {formatHour(SAC_CLOSE_HOUR)}.
+            </p>
           </div>
         )}
 
@@ -196,7 +207,7 @@ const StudentDashboard = () => {
                     onCancel={(id) => cancel.mutate(id)}
                     pendingId={pendingId}
                     holdingSomething={holdingSomething}
-                    blockedReason={standing?.blocked ? standing.message : null}
+                    blockedReason={standing?.blocked ? standing.message : closed ? "The SAC is closed" : null}
                   />
                 ) : search ? (
                   <EmptyState

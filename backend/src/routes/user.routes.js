@@ -144,7 +144,7 @@ post("/delete-account", { summary: "Delete the signed-in student's account (need
 // ---------------------------------------------------------------- dashboard and equipment
 
 get("/dashboard", { summary: "Equipment rack, counts, standing and latest announcements", auth: "user" }, user.dashboardDetails);
-post("/reserve-equipment", { summary: "Hold a free item for 15 minutes (one at a time)", auth: "user", body: EquipmentIdBody, tags: ["Equipment"] }, features.reserveEquipment);
+post("/reserve-equipment", { summary: "Hold a free item for 15 minutes or until closing (one at a time, while the SAC is open)", auth: "user", body: EquipmentIdBody, tags: ["Equipment"] }, features.reserveEquipment);
 post("/cancel-reservation", { summary: "Cancel your hold on an item", auth: "user", body: EquipmentIdBody, tags: ["Equipment"] }, features.cancelReservation);
 get("/get-usage", { summary: "Average items out per hour over recent days, from real checkouts", auth: "user", query: UsageQuery, tags: ["Equipment"] }, features.getUsageStats);
 

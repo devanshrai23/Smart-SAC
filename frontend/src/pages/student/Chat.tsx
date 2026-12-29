@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Search, Send, Plus, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { focusManager, useQuery, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { api, qs } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { qk } from "@/lib/queryKeys";
@@ -67,8 +67,9 @@ const Chat = () => {
   const [message, setMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [showNewChat, setShowNewChat] = useState(false);
-  // Phones show either the list or the open thread; this tracks which
-  const [threadOpen, setThreadOpen] = useState(false);
+  // Phones show either the list or the open thread, so a chat is selected only while it's on screen
+  const threadOpen = !!selectedChatId;
+  const tabVisible = useSyncExternalStore(focusManager.subscribe, () => focusManager.isFocused());
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLLIElement>(null);
@@ -87,14 +88,15 @@ const Chat = () => {
     queryFn: () => api.get<Player[]>("/users/get-all-players"),
   });
 
-  // Opening a thread marks it read on the server, which pushes a live update that refreshes badges.
+  // Loading a thread marks it read on the server, which pushes a live update that refreshes badges. So it
+  // loads only while the student can see it, not in a hidden tab.
   // The latest messages load first; pages go newest first and each older page starts before the oldest shown.
   const thread = useInfiniteQuery({
     queryKey: qk.messages(selectedChatId ?? ""),
     queryFn: ({ pageParam }) => api.get<ChatMessagePage>(`/users/get-messages/${selectedChatId}${qs({ before: pageParam })}`),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => (page.hasMore ? page.messages[0]?.id : undefined),
-    enabled: !!selectedChatId,
+    enabled: threadOpen && tabVisible,
   });
   const isLoadingMessages = thread.isLoading;
   const messages = useMemo(() => thread.data?.pages.slice().reverse().flatMap((page) => page.messages), [thread.data]);
@@ -163,18 +165,14 @@ const Chat = () => {
     }
   }, [pageCount]);
 
-  const openThread = (id: string) => {
-    setSelectedChatId(id);
-    setThreadOpen(true);
-  };
-
   const selectedChat = conversations?.find((c) => c.otherUser.id === selectedChatId);
 
   // Find the selected player from allPlayers if not in conversations (new chat)
   const selectedPlayer = allPlayers?.find((p) => p.id === selectedChatId);
 
-  // Auto-select first conversation only if not in new-chat mode
-  if (!selectedChatId && !showNewChat && conversations && conversations.length > 0) {
+  // Beside the list there's room for a chat, so open the latest one. On a phone it would cover the list.
+  const besideList = window.matchMedia("(min-width: 1024px)").matches;
+  if (besideList && !selectedChatId && !showNewChat && conversations && conversations.length > 0) {
     setSelectedChatId(conversations[0].otherUser.id);
   }
 
@@ -191,7 +189,7 @@ const Chat = () => {
   );
 
   const handleStartNewChat = (playerId: string) => {
-    openThread(playerId);
+    setSelectedChatId(playerId);
     setShowNewChat(false);
   };
 
@@ -317,7 +315,7 @@ const Chat = () => {
                           {conv.lastMessage}
                         </>
                       }
-                      onSelect={() => openThread(conv.otherUser.id)}
+                      onSelect={() => setSelectedChatId(conv.otherUser.id)}
                     />
                   ))}
                 </ul>
@@ -337,7 +335,7 @@ const Chat = () => {
                     variant="ghost"
                     size="icon"
                     className="lg:hidden shrink-0"
-                    onClick={() => setThreadOpen(false)}
+                    onClick={() => setSelectedChatId(null)}
                     aria-label="Back to chats"
                   >
                     <ArrowLeft />

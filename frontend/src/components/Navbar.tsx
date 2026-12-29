@@ -2,16 +2,23 @@ import { useCallback, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { Menu, X, Sun, Moon, Search } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
 import { NotificationBell } from "@/components/NotificationBell";
 import { CommandPalette, useCommandPaletteShortcut } from "@/components/CommandPalette";
+import { UnreadBadge } from "@/components/UnreadBadge";
+import { api } from "@/lib/api";
+import { qk } from "@/lib/queryKeys";
+import type { Conversation } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const chatPath = "/student/chat";
 
 const studentItems = [
   { label: "Dashboard", href: "/student/dashboard" },
   { label: "Rooms", href: "/student/rooms" },
   { label: "Find players", href: "/student/players" },
-  { label: "Chat", href: "/student/chat" },
+  { label: "Chat", href: chatPath },
   { label: "Tickets", href: "/student/tickets" },
   { label: "Busy times", href: "/student/busy-times" },
   { label: "Profile", href: "/student/profile" },
@@ -50,6 +57,14 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
   const togglePalette = useCallback((fn: (open: boolean) => boolean) => setPaletteOpen(fn), []);
   useCommandPaletteShortcut(role === "admin" ? togglePalette : noop);
 
+  // Shares the chat page's list, so live updates keep the count right on every page
+  const { data: unread = 0 } = useQuery({
+    queryKey: qk.conversations,
+    queryFn: () => api.get<Conversation[]>("/users/get-conversations"),
+    enabled: role === "student",
+    select: (conversations) => conversations.reduce((sum, c) => sum + c.unreadCount, 0),
+  });
+
   const navItems = role === "admin" ? adminItems : studentItems;
   const homePath = role === "admin" ? "/admin/dashboard" : "/student/dashboard";
   // Seven tabs plus controls need xl width before the menu collapses (class names stay literal for Tailwind)
@@ -77,6 +92,7 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
                 key={item.href}
                 to={item.href}
                 end
+                aria-label={item.href === chatPath && unread > 0 ? `${item.label}, ${unread} unread` : undefined}
                 className={({ isActive }) =>
                   cn(
                     "relative flex items-center px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-line focus-visible:-outline-offset-2",
@@ -86,6 +102,7 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
                 }
               >
                 {item.label}
+                {item.href === chatPath && <UnreadBadge count={unread} className="ml-1.5" />}
               </NavLink>
             ))}
           </nav>
@@ -116,13 +133,14 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
             </div>
             <button
               type="button"
-              className={cn(bandButton, "w-9", "xl:hidden")}
+              className={cn(bandButton, "relative w-9", "xl:hidden")}
               onClick={() => setIsOpen((open) => !open)}
               aria-expanded={isOpen}
               aria-controls="mobile-nav"
-              aria-label={isOpen ? "Close menu" : "Open menu"}
+              aria-label={isOpen ? "Close menu" : unread > 0 ? `Open menu, ${unread} unread chat ${unread === 1 ? "message" : "messages"}` : "Open menu"}
             >
               {isOpen ? <X /> : <Menu />}
+              {!isOpen && <UnreadBadge count={unread} className="absolute -top-0.5 -right-0.5" />}
             </button>
           </div>
         </div>
@@ -136,12 +154,14 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
                 key={item.href}
                 to={item.href}
                 end
+                aria-label={item.href === chatPath && unread > 0 ? `${item.label}, ${unread} unread` : undefined}
                 onClick={() => setIsOpen(false)}
                 className={({ isActive }) =>
-                  cn("py-3 pl-3 border-l-4 text-base font-medium", isActive ? "border-line text-court-foreground" : "border-transparent text-court-muted")
+                  cn("flex items-center py-3 pl-3 border-l-4 text-base font-medium", isActive ? "border-line text-court-foreground" : "border-transparent text-court-muted")
                 }
               >
                 {item.label}
+                {item.href === chatPath && <UnreadBadge count={unread} className="ml-1.5" />}
               </NavLink>
             ))}
             <div className="flex items-center gap-2 pt-4 mt-2 border-t border-white/15">

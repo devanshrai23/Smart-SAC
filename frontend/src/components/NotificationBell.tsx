@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { UnreadBadge } from "@/components/UnreadBadge";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import { timeAgo } from "@/lib/format";
@@ -69,11 +70,7 @@ export const NotificationBell = ({ className }: { className?: string }) => {
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
         >
           <Bell />
-          {unread > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-line text-warning-foreground text-[0.6875rem] font-bold tabular grid place-items-center" aria-hidden>
-              {unread > 9 ? "9+" : unread}
-            </span>
-          )}
+          <UnreadBadge count={unread} className="absolute -top-0.5 -right-0.5" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))] p-0">

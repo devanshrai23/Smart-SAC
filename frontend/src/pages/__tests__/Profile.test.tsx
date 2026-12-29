@@ -36,7 +36,7 @@ const me: CurrentStudent = {
 describe("StudentProfile", () => {
   it("edits name and phone but not the roll number", async () => {
     vi.mocked(api.get).mockImplementation(
-      answer({ "/users/current-user": me, "/users/get-games": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } }) as typeof api.get
+      answer({ "/users/current-user": me, "/users/get-games": [], "/users/get-conversations": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } }) as typeof api.get
     );
     vi.mocked(api.post).mockResolvedValue({});
     renderPage(<StudentProfile />);
@@ -56,7 +56,7 @@ describe("StudentProfile", () => {
 
   it("deletes the account only with the right password, then signs out here", async () => {
     vi.mocked(api.get).mockImplementation(
-      answer({ "/users/current-user": me, "/users/get-games": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } }) as typeof api.get
+      answer({ "/users/current-user": me, "/users/get-games": [], "/users/get-conversations": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } }) as typeof api.get
     );
     vi.mocked(api.post)
       .mockReset()

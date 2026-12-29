@@ -1,728 +1,334 @@
-import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import jwt from "jsonwebtoken";
-import { Admin } from "../models/admin.model.js";
-import { User } from "../models/user.model.js";
-import { Equipment } from "../models/equipment.model.js";
-import { EquipmentHistory } from "../models/equipmentHistory.model.js";
-import { Room } from "../models/room.model.js";
-import { RoomHistory } from "../models/roomHistory.model.js";
-import { Announcement } from "../models/announcement.model.js";
-import { Ticket } from "../models/ticket.model.js";
-import { Game } from "../models/game.model.js";
+import { prisma } from "../db/index.js";
+import { publish } from "../lib/events.js";
+import { ADMIN_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
+import { cookieOptions, hashPassword, isPasswordCorrect, isStaffEmail, ROLES } from "../utils/auth.js";
+import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
+import { checkCode, issueCode } from "../services/codes.service.js";
+import { deliverCode } from "../utils/mail.js";
+import { announceEquipmentChange, listEquipmentForStaff, listOverdueLoans } from "../services/equipment.service.js";
+import { notifyAllStudents } from "../services/notifications.service.js";
+import { DAY } from "../config/policy.js";
 
-const generateAccessTokenAndRefreshTokens = async (adminId) => {
-  try {
-    const admin = await Admin.findById(adminId);
-    if (!admin) {
-      throw new ApiError(404, "Admin not found");
+const ok = (res, data, message, status = 200) => res.status(status).json(new ApiResponse(status, data, message));
+
+// ---------------------------------------------------------------- account
+
+/**
+ * Step 1 of a staff sign-up, or of a reset for staff who forgot their password: email a code, so only
+ * someone who reads that inbox can set the password
+ */
+export const registerAdmin = async (req, res) => {
+  const { email } = req.body;
+  if (!isStaffEmail(email)) {
+    throw new ApiError(403, "This email isn't on the staff list. Ask the SAC office to add it to ADMIN_EMAILS.");
+  }
+
+  // A row without a password is an unclaimed staff email; it holds the code until it's confirmed
+  const admin = await prisma.admin.upsert({ where: { email }, update: {}, create: { email } });
+  // shortcut: a reset reuses the 24-hour sign-up code fields; add reset fields to Admin if staff need a shorter window
+  const code = await issueCode(admin, "verification", "admin");
+  if (code) {
+    try {
+      await deliverCode({ purpose: "verification", to: email, name: admin.name ?? undefined, code, expiresIn: "24 hours" });
+    } catch {
+      throw new ApiError(502, "We couldn't send the code. Try again in a few minutes.");
     }
-    const accessToken = admin.generateAccessToken();
-    const refreshToken = admin.generateRefreshToken();
-
-    admin.refreshToken = refreshToken;
-    await admin.save({ validateBeforeSave: false });
-
-    return { accessToken, refreshToken };
-  } catch (error) {
-    throw new ApiError(500, "Error while generating tokens");
   }
+  return ok(res, {}, "We emailed a 6-digit code to that address.");
 };
 
-const cookieOptions = {
-  httpOnly: true,
-  secure: true,
-  sameSite: "none",
+/** Step 2: the emailed code sets the name and password, and signs out every device on a reset */
+export const confirmAdminRegistration = async (req, res) => {
+  const { email, token, name, password } = req.body;
+  const adminId = await checkCode("verification", email, token, "admin");
+  if (!adminId) throw new ApiError(400, "That code is wrong or has expired. Ask for a new one.");
+  if (!isStaffEmail(email)) throw new ApiError(403, "This email isn't on the staff list any more.");
+
+  const admin = await prisma.admin.update({
+    where: { id: adminId },
+    data: {
+      name,
+      password: await hashPassword(password),
+      emailVerificationToken: null,
+      emailVerificationExpires: null,
+      emailVerificationAttempts: 0,
+    },
+    select: ADMIN_PUBLIC_FIELDS,
+  });
+  await endSessionsFor({ adminId });
+  return ok(res, admin, "Staff password set. Sign in with it.");
 };
 
-const registerAdmin = asyncHandler(async (req, res) => {
+export const loginAdmin = async (req, res) => {
   const { email, password } = req.body;
-
-  if (!email) {
-    throw new ApiError(400, "Email is required");
+  const admin = await prisma.admin.findUnique({ where: { email } });
+  // Same error for unknown email and wrong password so emails can't be enumerated
+  if (!admin || !(await isPasswordCorrect(password, admin.password))) {
+    throw new ApiError(401, "That email and password don't match.");
   }
-  if (!password || password !== process.env.ADMIN_PASSWORD) {
-    throw new ApiError(401, "Invalid password");
-  }
-
-  const existedUser = await Admin.findOne({ email: email.toLowerCase() });
-  if (existedUser) {
-    throw new ApiError(409, "Admin with this email already exists");
+  // Checked after the password, so the answer doesn't tell strangers which emails are staff
+  if (!isStaffEmail(admin.email)) {
+    throw new ApiError(403, "This email isn't on the staff list any more. Ask the SAC office to add it to ADMIN_EMAILS.");
   }
 
-  const admin = await Admin.create({ email: email.toLowerCase() });
-
-  const usercheck = await Admin.findById(admin._id).select("-refreshToken");
-
-  if (!usercheck) {
-    throw new ApiError(500, "Admin was not created");
-  }
-
-  return res.status(201).json(new ApiResponse(201, usercheck, "Admin created successfully"));
-});
-
-const loginAdmin = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-
-  if (!email || !password) {
-    throw new ApiError(400, "Email and password are required");
-  }
-
-  const admin = await Admin.findOne({ email: email.toLowerCase() });
-  if (!admin) {
-    throw new ApiError(404, "Admin not found");
-  }
-
-  if (password !== process.env.ADMIN_PASSWORD) {
-    throw new ApiError(401, "Invalid credentials");
-  }
-
-  const { accessToken, refreshToken } = await generateAccessTokenAndRefreshTokens(admin._id);
-
-  res
+  const { accessToken, refreshToken } = await startSession(admin, ROLES.ADMIN);
+  return res
     .status(200)
     .cookie("accessToken", accessToken, cookieOptions)
     .cookie("refreshToken", refreshToken, cookieOptions)
-    .json(
-      new ApiResponse(
-        200,
-        { admin: { id: admin._id, email: admin.email }, accessToken, refreshToken },
-        "Login successful"
-      )
-    );
-});
+    .json(new ApiResponse(200, { admin: { id: admin.id, email: admin.email, name: admin.name } }, "Signed in"));
+};
 
-const logoutAdmin = asyncHandler(async (req, res) => {
-  const adminId = req.user?._id || req.user?.id;
-  await Admin.findByIdAndUpdate(adminId, {
-    $unset: { refreshToken: 1 },
-  });
-
+export const logoutAdmin = async (req, res) => {
+  await endSession(req.sessionId);
   return res
     .status(200)
     .clearCookie("accessToken", cookieOptions)
     .clearCookie("refreshToken", cookieOptions)
-    .json(new ApiResponse(200, null, "Admin logged out successfully"));
-});
+    .json(new ApiResponse(200, {}, "Signed out"));
+};
 
-const refreshAccessToken = asyncHandler(async (req, res) => {
-  const incomingRefreshToken = req.cookies.refreshToken || req.body.refreshToken;
-  if (!incomingRefreshToken) {
-    throw new ApiError(401, "Refresh token missing");
-  }
+export const refreshAccessToken = async (req, res) => {
+  const incoming = req.cookies?.refreshToken || req.body?.refreshToken;
+  if (!incoming) throw new ApiError(401, "Sign in again.");
 
-  try {
-    const decodedToken = jwt.verify(incomingRefreshToken, process.env.REFRESH_TOKEN_SECRET);
+  const { tokens } = await rotateSession(incoming, ROLES.ADMIN, { canSignIn: (admin) => isStaffEmail(admin.email) });
+  const { accessToken, refreshToken } = tokens;
+  return res
+    .status(200)
+    .cookie("accessToken", accessToken, cookieOptions)
+    .cookie("refreshToken", refreshToken, cookieOptions)
+    .json(new ApiResponse(200, {}, "Session refreshed"));
+};
 
-    const admin = await Admin.findById(decodedToken?._id || decodedToken?.id);
-    if (!admin) {
-      throw new ApiError(401, "Invalid refresh token");
-    }
+export const getCurrentAdmin = async (req, res) => ok(res, req.user, "Current staff member");
 
-    if (incomingRefreshToken !== admin?.refreshToken) {
-      throw new ApiError(401, "Refresh token mismatch");
-    }
+// ---------------------------------------------------------------- dashboard
 
-    const { accessToken, refreshToken } = await generateAccessTokenAndRefreshTokens(admin._id);
-
-    return res
-      .status(200)
-      .cookie("accessToken", accessToken, cookieOptions)
-      .cookie("refreshToken", refreshToken, cookieOptions)
-      .json(
-        new ApiResponse(
-          200,
-          { accessToken, refreshToken },
-          "Admin logged in successfully"
-        )
-      );
-  } catch (error) {
-    throw new ApiError(401, error?.message || "Invalid refresh token");
-  }
-});
-
-const getCurrentAdmin = asyncHandler(async (req, res) => {
-  return res.status(200).json(new ApiResponse(200, req.user, "Current user fetched successfully"));
-});
-
-const updateAccountDetails = asyncHandler(async (req, res) => {
-  const { email } = req.body;
-  if (!email) {
-    throw new ApiError(400, "Email is required");
-  }
-
-  const adminId = req.user?._id || req.user?.id;
-  const admin = await Admin.findByIdAndUpdate(
-    adminId,
-    { $set: { email: email.toLowerCase() } },
-    { new: true }
-  ).select("-refreshToken");
-
-  return res.status(200).json(new ApiResponse(200, admin, "Account details updated"));
-});
-
-const dashboardDetails = asyncHandler(async (req, res) => {
-  const user = req.user;
-  if (!user) throw new ApiError(401, "Unauthorized");
-
-  const [equipment, announcements, ticket, equipmentHistory] = await Promise.all([
-    Equipment.find().populate("user", "fullname roll_no phone_number"),
-    Announcement.find().sort({ createdAt: -1 }).limit(5),
-    Ticket.find().sort({ createdAt: -1 }).limit(5),
-    EquipmentHistory.find()
-      .sort({ changedAt: -1 })
-      .limit(5)
-      .populate("equipment", "name status")
-      .populate("user", "fullname email roll_no"),
+export const dashboardDetails = async (req, res) => {
+  const now = new Date();
+  const [equipment, overdue, announcements, openTickets] = await Promise.all([
+    listEquipmentForStaff(now),
+    listOverdueLoans(now),
+    prisma.announcement.findMany({ orderBy: { createdAt: "desc" }, take: 3 }),
+    prisma.ticket.count({ where: { status: { in: ["open", "in_process"] } } }),
   ]);
 
-  return res.status(200).json(
-    new ApiResponse(200, { equipment, announcements, ticket, equipmentHistory }, "Dashboard details sent")
-  );
-});
-
-const updateEquipment = asyncHandler(async (req, res) => {
-  const { status, equipmentid, roll_no, duration, guestName, guestPhone } = req.body;
-
-  if (!status) throw new ApiError(400, "Status is required");
-  if (!equipmentid) throw new ApiError(400, "Equipment ID is required");
-
-  const equipmentDoc = await Equipment.findById(equipmentid);
-  if (!equipmentDoc) throw new ApiError(404, "Equipment not found");
-
-  let user = null;
-  let registered = false;
-  let newStatusMap = status === "in-use" ? "in-use" : status;
-
-  if (status === "in-use") {
-    if (!roll_no || !duration) {
-      throw new ApiError(400, "roll_no and duration are required for in-use status");
-    }
-
-    user = await User.findOne({ roll_no: roll_no.toUpperCase() });
-
-    let newUserId = null;
-    let newRollNo = roll_no;
-    let newGuestName = null;
-    let newGuestPhone = null;
-
-    if (user) {
-      registered = true;
-      newUserId = user._id;
-      newRollNo = user.roll_no;
-    } else {
-      registered = false;
-      if (!guestName || !guestPhone) {
-        throw new ApiError(400, "Name and phone number are required for unregistered users");
-      }
-      const phoneRegex = /^\d{10}$/;
-      if (!phoneRegex.test(guestPhone)) {
-        throw new ApiError(400, "Phone number must be 10 digits");
-      }
-      newGuestName = guestName;
-      newGuestPhone = guestPhone;
-    }
-
-    const oldStatusStr = equipmentDoc.status === "in_use" ? "in-use" : equipmentDoc.status;
-    const transitionStatus = `${oldStatusStr} -> in-use`;
-
-    await EquipmentHistory.create({
-      equipment: equipmentDoc._id,
-      status: transitionStatus,
-      user: newUserId,
-      roll_no: newRollNo,
-      duration: duration,
-      guestName: newGuestName,
-      guestPhone: newGuestPhone,
-      changedAt: new Date(),
-    });
-
-    equipmentDoc.user = newUserId;
-    equipmentDoc.roll_no = newRollNo;
-    equipmentDoc.guestName = newGuestName;
-    equipmentDoc.guestPhone = newGuestPhone;
-    equipmentDoc.duration = duration;
-    equipmentDoc.status = "in-use";
-  } else {
-    const oldStatusStr = equipmentDoc.status === "in_use" ? "in-use" : equipmentDoc.status;
-    const newStatusStr = newStatusMap === "in_use" ? "in-use" : newStatusMap;
-    const transitionStatus = `${oldStatusStr} -> ${newStatusStr}`;
-
-    await EquipmentHistory.create({
-      equipment: equipmentDoc._id,
-      status: transitionStatus,
-      user: equipmentDoc.user,
-      roll_no: equipmentDoc.roll_no || null,
-      duration: equipmentDoc.duration || null,
-      guestName: equipmentDoc.guestName || null,
-      guestPhone: equipmentDoc.guestPhone || null,
-      changedAt: new Date(),
-    });
-
-    equipmentDoc.user = null;
-    equipmentDoc.duration = null;
-    equipmentDoc.roll_no = null;
-    equipmentDoc.guestName = null;
-    equipmentDoc.guestPhone = null;
-    equipmentDoc.status = newStatusMap;
-  }
-
-  const updatedEquipment = await equipmentDoc.save();
-
-  const responseData = {
-    equipment: updatedEquipment,
-    registered,
-    user: user ? user : { roll_no },
+  const counts = {
+    out: equipment.filter((e) => e.status === "in_use").length,
+    free: equipment.filter((e) => e.status === "available" && !e.reservation).length,
+    reserved: equipment.filter((e) => e.reservation).length,
+    broken: equipment.filter((e) => e.status === "broken").length,
+    overdue: overdue.length,
+    openTickets,
+    total: equipment.length,
   };
+  return ok(res, { counts, overdue, announcements }, "Dashboard");
+};
 
-  return res.status(200).json(new ApiResponse(200, responseData, "Equipment updated successfully"));
-});
+// ---------------------------------------------------------------- games and equipment
 
-const updateRoom = asyncHandler(async (req, res) => {
-  const { status, equipmentid: roomId, roll_no, duration, guestName, guestPhone } = req.body;
+export const getGames = async (req, res) => {
+  const games = await prisma.game.findMany({
+    orderBy: { name: "asc" },
+    include: { equipments: { orderBy: { name: "asc" }, select: { id: true, name: true, status: true } } },
+  });
+  return ok(res, games, "Games");
+};
 
-  if (!status) throw new ApiError(400, "Status is required");
-  if (!roomId) throw new ApiError(400, "Room ID is required");
+export const addGame = async (req, res) => {
+  const existing = await prisma.game.findUnique({ where: { name: req.body.name } });
+  if (existing) throw new ApiError(409, "A game with this name already exists.", [{ path: "name", message: "Already exists." }]);
+  const game = await prisma.game.create({ data: { name: req.body.name } });
+  publish("equipment.changed", {}, { everyone: true });
+  return ok(res, game, "Game added", 201);
+};
 
-  const roomDoc = await Room.findById(roomId);
-  if (!roomDoc) throw new ApiError(404, "Room not found");
-
-  let user = null;
-  let registered = false;
-  let newStatusMap = status === "in-use" ? "in-use" : status;
-
-  if (status === "in-use") {
-    if (!roll_no || !duration) {
-      throw new ApiError(400, "roll_no and duration are required for in-use status");
-    }
-
-    user = await User.findOne({ roll_no: roll_no.toUpperCase() });
-
-    let newUserId = null;
-    let newRollNo = roll_no;
-    let newGuestName = null;
-    let newGuestPhone = null;
-
-    if (user) {
-      registered = true;
-      newUserId = user._id;
-      newRollNo = user.roll_no;
-    } else {
-      registered = false;
-      if (!guestName || !guestPhone) {
-        throw new ApiError(400, "Name and phone number are required for unregistered users");
-      }
-      const phoneRegex = /^\d{10}$/;
-      if (!phoneRegex.test(guestPhone)) {
-        throw new ApiError(400, "Phone number must be 10 digits");
-      }
-      newGuestName = guestName;
-      newGuestPhone = guestPhone;
-    }
-
-    const oldStatusStr = roomDoc.status === "in_use" ? "in-use" : roomDoc.status;
-    const transitionStatus = `${oldStatusStr} -> in-use`;
-
-    await RoomHistory.create({
-      room: roomDoc._id,
-      status: transitionStatus,
-      user: newUserId,
-      roll_no: newRollNo,
-      duration: duration,
-      guestName: newGuestName,
-      guestPhone: newGuestPhone,
-      changedAt: new Date(),
-    });
-
-    roomDoc.user = newUserId;
-    roomDoc.roll_no = newRollNo;
-    roomDoc.guestName = newGuestName;
-    roomDoc.guestPhone = newGuestPhone;
-    roomDoc.duration = duration;
-    roomDoc.status = "in-use";
-  } else {
-    const oldStatusStr = roomDoc.status === "in_use" ? "in-use" : roomDoc.status;
-    const newStatusStr = newStatusMap === "in_use" ? "in-use" : newStatusMap;
-    const transitionStatus = `${oldStatusStr} -> ${newStatusStr}`;
-
-    await RoomHistory.create({
-      room: roomDoc._id,
-      status: transitionStatus,
-      user: roomDoc.user,
-      roll_no: roomDoc.roll_no || null,
-      duration: roomDoc.duration || null,
-      guestName: roomDoc.guestName || null,
-      guestPhone: roomDoc.guestPhone || null,
-      changedAt: new Date(),
-    });
-
-    roomDoc.user = null;
-    roomDoc.duration = null;
-    roomDoc.roll_no = null;
-    roomDoc.guestName = null;
-    roomDoc.guestPhone = null;
-    roomDoc.status = newStatusMap;
+export const removeGame = async (req, res) => {
+  const game = await prisma.game.findUnique({
+    where: { id: req.body.gameId },
+    include: { equipments: { select: { id: true, name: true, status: true } } },
+  });
+  if (!game) throw new ApiError(404, "That game doesn't exist.");
+  const out = game.equipments.filter((e) => e.status === "in_use");
+  if (out.length > 0) {
+    throw new ApiError(409, `Take back the ${out.map((e) => e.name).join(", ")} before removing ${game.name}.`);
   }
 
-  const updatedRoom = await roomDoc.save();
+  await prisma.$transaction(async (tx) => {
+    // Re-checked in the delete itself: an open loan must keep its item (loans outlive removed items)
+    const ids = game.equipments.map((e) => e.id);
+    const { count } = await tx.equipment.deleteMany({ where: { id: { in: ids }, status: { not: "in_use" } } });
+    if (count !== ids.length) throw new ApiError(409, `Something from ${game.name} was just lent. Take it back first.`);
+    await tx.game.delete({ where: { id: game.id } });
+  });
+  publish("equipment.changed", {}, { everyone: true });
+  return ok(res, { gameId: game.id }, "Game removed");
+};
 
-  const responseData = {
-    equipment: updatedRoom,
-    registered,
-    user: user ? user : { roll_no },
-  };
-
-  return res.status(200).json(new ApiResponse(200, responseData, "Room updated successfully"));
-});
-
-const getUserByRollNo = asyncHandler(async (req, res) => {
-  const { rollNo } = req.params;
-  if (!rollNo) throw new ApiError(400, "Roll number is required");
-
-  const user = await User.findOne({ roll_no: rollNo.toUpperCase() }).select("-password -refreshToken");
-
-  if (!user) {
-    return res.status(200).json(new ApiResponse(200, { found: false }, "User not found"));
+export const addEquipment = async (req, res) => {
+  const { gameId, name } = req.body;
+  const game = await prisma.game.findUnique({ where: { id: gameId }, select: { id: true } });
+  if (!game) throw new ApiError(404, "That game doesn't exist.");
+  const taken = await prisma.equipment.findUnique({ where: { name }, select: { id: true } });
+  if (taken) {
+    throw new ApiError(409, "An item with this name already exists. Number them, like “badminton racket 3”.", [
+      { path: "name", message: "Already exists." },
+    ]);
   }
 
-  return res.status(200).json(new ApiResponse(200, { found: true, user }, "User found"));
-});
+  const item = await prisma.equipment.create({ data: { name, games: { connect: { id: gameId } } } });
+  publish("equipment.changed", { equipmentId: item.id }, { everyone: true });
+  return ok(res, item, "Equipment added", 201);
+};
 
-const getEquipment = asyncHandler(async (req, res) => {
-  const equipments = await Equipment.find().populate("user", "fullname roll_no phone_number");
-  return res.status(200).json(new ApiResponse(200, equipments, "Equipments fetched successfully"));
-});
+export const removeEquipment = async (req, res) => {
+  const item = await prisma.equipment.findUnique({ where: { id: req.body.equipmentId } });
+  if (!item) throw new ApiError(404, "That item doesn't exist.");
+  if (item.status === "in_use") throw new ApiError(409, `The ${item.name} is out. Mark it returned before removing it.`);
 
-const getRooms = asyncHandler(async (req, res) => {
-  const rooms = await Room.find().populate("user", "fullname roll_no phone_number");
-  return res.status(200).json(new ApiResponse(200, rooms, "Rooms fetched successfully"));
-});
+  // Re-checked in the delete itself, in case it was lent a moment ago: an open loan must keep its item
+  const { count } = await prisma.equipment.deleteMany({ where: { id: item.id, status: { not: "in_use" } } });
+  if (count === 0) throw new ApiError(409, `The ${item.name} was just lent. Mark it returned before removing it.`);
+  announceEquipmentChange(item.id, [item.reservedById]);
+  return ok(res, { equipmentId: item.id }, "Equipment removed");
+};
 
-const addGame = asyncHandler(async (req, res) => {
-  const { name } = req.body;
+// ---------------------------------------------------------------- announcements
 
-  if (!name || !name.trim()) {
-    throw new ApiError(400, "Game name is required");
-  }
-
-  const key = name.toLowerCase().trim();
-  const existingGame = await Game.findOne({ name: key });
-  if (existingGame) {
-    throw new ApiError(409, "Game with this name already exists");
-  }
-
-  const game = await Game.create({ name: key });
-  return res.status(201).json(new ApiResponse(201, game, "Game created successfully"));
-});
-
-const removeGame = asyncHandler(async (req, res) => {
-  const { name } = req.query;
-
-  if (!name || !name.trim()) {
-    throw new ApiError(400, "Game name is required");
-  }
-
-  const key = String(name).toLowerCase().trim();
-  const game = await Game.findOne({ name: key });
-  if (!game) {
-    throw new ApiError(404, "Game not found");
-  }
-
-  // Assuming Mongoose games have equipment logic similar to Prisma.
-  // Wait, in old Mongoose, equipment refers to game or game refers to equipment?
-  // Let's check what game.model.js says. It doesn't have an `equipments` array natively unless defined.
-  // Actually we can just delete equipments that reference this game, or simply remove the game.
-  // The Prisma implementation deleted all equipment associated with the game.
-  // We'll mimic this or adapt.
-  
-  // Update: Prisma `game.equipments.map`. In Mongoose, if `Equipment` has `games` array:
-  await Equipment.deleteMany({ games: game._id });
-  await Game.findByIdAndDelete(game._id);
-
-  return res.status(200).json(new ApiResponse(200, null, "Game and associated equipment removed successfully"));
-});
-
-const addEquipment = asyncHandler(async (req, res) => {
-  const { gameName, name } = req.body;
-
-  if (!gameName || !name) {
-    throw new ApiError(400, "Both gameName and equipment name are required");
-  }
-
-  const game = await Game.findOne({ name: gameName.toLowerCase().trim() });
-  if (!game) {
-    throw new ApiError(404, "Game not found");
-  }
-
-  // Assuming Equipment can have a games array or similar
-  const equipment = await Equipment.create({
-    name: name.toLowerCase().trim()
+export const makeAnnouncement = async (req, res) => {
+  const { heading, content, footer, expiresInDays } = req.body;
+  const announcement = await prisma.announcement.create({
+    data: {
+      heading,
+      content,
+      footer: footer ?? "",
+      expireAt: new Date(Date.now() + expiresInDays * DAY),
+      createdById: req.user.id,
+    },
   });
 
-  // Prisma linked them: `games: { connect: { id: game.id } }`
-  // We should link them here if equipment schema has `games` array.
-  // The original Mongoose equipment schema didn't have games? Let's check.
-  // If not, we just return equipment.
+  await notifyAllStudents({ type: "announcement", title: heading, body: content.slice(0, 160), link: "/announcements" });
+  publish("announcement.changed", { announcementId: announcement.id }, { everyone: true });
+  return ok(res, announcement, "Announcement posted", 201);
+};
 
-  return res.status(201).json(new ApiResponse(201, { equipment, game }, "Equipment added to game successfully"));
-});
+export const getAnnouncements = async (req, res) => {
+  const pageSize = 10;
+  const { page } = req.query;
+  const [total, announcements] = await Promise.all([
+    prisma.announcement.count(),
+    prisma.announcement.findMany({
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: { createdBy: { select: { name: true, email: true } } },
+    }),
+  ]);
+  return ok(res, { announcements, page, totalPages: Math.max(1, Math.ceil(total / pageSize)), total }, "Announcements");
+};
 
-const removeEquipment = asyncHandler(async (req, res) => {
-  const { gameName, name } = req.query;
-
-  if (!gameName || !name) {
-    throw new ApiError(400, "Both gameName and equipment name are required");
-  }
-
-  const game = await Game.findOne({ name: String(gameName).toLowerCase().trim() });
-  if (!game) {
-    throw new ApiError(404, "Game not found");
-  }
-
-  const equipment = await Equipment.findOne({ name: String(name).toLowerCase().trim() });
-  if (!equipment) {
-    throw new ApiError(404, "Equipment not found");
-  }
-
-  await Equipment.findByIdAndDelete(equipment._id);
-
-  return res.status(200).json(
-    new ApiResponse(200, { removedEquipment: equipment }, "Equipment removed successfully")
-  );
-});
-
-const makeAnnouncement = asyncHandler(async (req, res) => {
-  const { heading, content, footer, expiresIn } = req.body;
-
-  if (!heading || !content) {
-    throw new ApiError(400, "Heading and content are required");
-  }
-
-  const daysToExpire = expiresIn && !isNaN(expiresIn) ? Number(expiresIn) : 90;
-  if (daysToExpire <= 0) {
-    throw new ApiError(400, "expiresIn must be a positive number of days");
-  }
-
-  const expirationDate = new Date();
-  expirationDate.setDate(expirationDate.getDate() + daysToExpire);
-
-  const announcement = await Announcement.create({
-    heading: heading.trim(),
-    content: content.trim(),
-    footer: footer?.trim() || "",
-    expireAt: expirationDate,
-  });
-
-  return res.status(201).json(
-    new ApiResponse(201, announcement, 'Announcement created successfully (expires in ' + daysToExpire + ' days)')
-  );
-});
-
-const getAnnouncements = asyncHandler(async (req, res) => {
-  const page = parseInt(req.query.page, 10) || 1;
-  const limit = 10;
-  const skip = (page - 1) * limit;
-
-  const announcements = await Announcement.find()
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
-
-  return res.status(200).json(
-    new ApiResponse(200, { announcements, currentPage: page }, "Announcements fetched successfully")
-  );
-});
-
-const getNoOfAnnouncements = asyncHandler(async (req, res) => {
-  const totalAnnouncements = await Announcement.countDocuments();
-  const limit = 10;
-  const totalPages = Math.ceil(totalAnnouncements / limit);
-
-  return res.status(200).json(
-    new ApiResponse(200, { totalAnnouncements, totalPages }, "Announcement count fetched successfully")
-  );
-});
-
-const deleteAnnouncement = asyncHandler(async (req, res) => {
+export const deleteAnnouncement = async (req, res) => {
   const { id } = req.params;
+  const exists = await prisma.announcement.findUnique({ where: { id }, select: { id: true } });
+  if (!exists) throw new ApiError(404, "That announcement doesn't exist.");
+  await prisma.announcement.delete({ where: { id } });
+  publish("announcement.changed", { announcementId: id }, { everyone: true });
+  return ok(res, { id }, "Announcement removed");
+};
 
-  const announcement = await Announcement.findById(id);
-  if (!announcement) {
-    throw new ApiError(404, "Announcement not found");
-  }
+// ---------------------------------------------------------------- history
 
-  await Announcement.findByIdAndDelete(id);
+const historyInclude = {
+  user: { select: { fullname: true, roll_no: true } },
+  changedBy: { select: { name: true, email: true } },
+};
 
-  return res.status(200).json(new ApiResponse(200, null, "Announcement deleted successfully"));
+const toHistoryView = (h) => ({
+  id: h.id,
+  status: h.status,
+  rollNo: h.roll_no,
+  dueAt: h.dueAt,
+  changedAt: h.changedAt,
+  student: h.user ? { name: h.user.fullname, rollNo: h.user.roll_no } : null,
+  staff: h.changedBy ? h.changedBy.name || h.changedBy.email : null,
+  ...(h.equipment ? { equipment: h.equipment } : {}),
 });
 
-const updateTicket = asyncHandler(async (req, res) => {
-  const { ticketId, newStatus } = req.body;
-  if (!ticketId || !newStatus) {
-    throw new ApiError(400, "Ticket ID and new status are required");
-  }
-
-  const ticket = await Ticket.findById(ticketId);
-  if (!ticket) {
-    throw new ApiError(404, "Ticket not found");
-  }
-
-  const allowedStatuses = ["in-process", "open", "closed"];
-  if (!allowedStatuses.includes(newStatus)) {
-    throw new ApiError(400, "Invalid status value");
-  }
-
-  let mappedStatus = newStatus === "in_process" ? "in-process" : newStatus;
-
-  const updatedTicket = await Ticket.findByIdAndUpdate(
-    ticketId,
-    { status: mappedStatus },
-    { new: true }
-  );
-
-  return res.status(200).json(
-    new ApiResponse(200, updatedTicket, "Ticket status updated to '" + newStatus + "' successfully")
-  );
-});
-
-const getNoOfActiveTickets = asyncHandler(async (req, res) => {
-  const totalTickets = await Ticket.countDocuments({
-    status: { $in: ["in-process", "open"] },
+export const getRecentEquipmentHistory = async (req, res) => {
+  const history = await prisma.equipmentHistory.findMany({
+    orderBy: { changedAt: "desc" },
+    take: 10,
+    include: { ...historyInclude, equipment: { select: { id: true, name: true } } },
   });
+  return ok(res, history.map(toHistoryView), "Recent changes");
+};
 
-  const limit = 10;
-  const totalPages = Math.ceil(totalTickets / limit);
-
-  return res.status(200).json(
-    new ApiResponse(200, { totalTickets, totalPages }, "Active ticket count fetched successfully")
+/** Every item with its three latest changes, for the History page */
+export const getEquipmentHistoryOverview = async (req, res) => {
+  const items = await prisma.equipment.findMany({
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      _count: { select: { history: true } },
+      history: { orderBy: { changedAt: "desc" }, take: 3, include: historyInclude },
+    },
+  });
+  return ok(
+    res,
+    items.map((i) => ({ id: i.id, name: i.name, status: i.status, total: i._count.history, history: i.history.map(toHistoryView) })),
+    "History"
   );
-});
+};
 
-const getActiveTickets = asyncHandler(async (req, res) => {
-  const page = parseInt(req.query.page, 10) || 1;
-  const limit = 10;
-  const skip = (page - 1) * limit;
-
-  const tickets = await Ticket.find({ status: { $in: ["in-process", "open"] } })
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit)
-    .populate("sender", "fullname roll_no email")
-    .populate("equipment", "name");
-
-  return res.status(200).json(
-    new ApiResponse(200, { tickets, currentPage: page }, "Active tickets fetched successfully")
-  );
-});
-
-const getRecentEquipmentHistory = asyncHandler(async (req, res) => {
-  const history = await EquipmentHistory.find()
-    .sort({ changedAt: -1 })
-    .limit(10)
-    .populate("equipment", "name status")
-    .populate("user", "fullname email roll_no");
-
-  return res.status(200).json(
-    new ApiResponse(200, { history, count: history.length }, "Recent equipment history fetched successfully")
-  );
-});
-
-const getEquipmentRecentHistoryDict = asyncHandler(async (req, res) => {
-  const equipments = await Equipment.find().select("_id name");
-
-  const equipmentHistoryDict = {};
-
-  for (const eq of equipments) {
-    const recentHistory = await EquipmentHistory.find({ equipment: eq._id })
-      .sort({ changedAt: -1 })
-      .limit(10)
-      .populate("user", "fullname email roll_no");
-    equipmentHistoryDict[eq.name] = recentHistory;
-  }
-
-  return res.status(200).json(
-    new ApiResponse(200, equipmentHistoryDict, "Recent 10 history entries per equipment fetched successfully")
-  );
-});
-
-const getNoOfEquipmentHistory = asyncHandler(async (req, res) => {
+export const getEquipmentHistory = async (req, res) => {
   const { equipmentId } = req.params;
+  const { page } = req.query;
+  const pageSize = 20;
+  const item = await prisma.equipment.findUnique({ where: { id: equipmentId }, select: { id: true, name: true } });
+  if (!item) throw new ApiError(404, "That item doesn't exist.");
 
-  const equipment = await Equipment.findById(equipmentId);
-  if (!equipment) throw new ApiError(404, "Equipment not found");
-
-  const totalHistory = await EquipmentHistory.countDocuments({ equipment: equipmentId });
-  const limit = 10;
-  const totalPages = Math.ceil(totalHistory / limit);
-
-  return res.status(200).json(
-    new ApiResponse(200, { totalHistory, totalPages }, "Equipment history count fetched successfully")
+  const [total, history] = await Promise.all([
+    prisma.equipmentHistory.count({ where: { equipmentId } }),
+    prisma.equipmentHistory.findMany({
+      where: { equipmentId },
+      orderBy: { changedAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: historyInclude,
+    }),
+  ]);
+  return ok(
+    res,
+    { equipment: item, history: history.map(toHistoryView), page, totalPages: Math.max(1, Math.ceil(total / pageSize)), total },
+    "History"
   );
-});
+};
 
-const getEquipmentHistory = asyncHandler(async (req, res) => {
-  const { equipmentId } = req.params;
-  const page = parseInt(req.query.page, 10) || 1;
-  const limit = 10;
-  const skip = (page - 1) * limit;
+// ---------------------------------------------------------------- search (command palette)
 
-  const equipment = await Equipment.findById(equipmentId);
-  if (!equipment) throw new ApiError(404, "Equipment not found");
-
-  const history = await EquipmentHistory.find({ equipment: equipmentId })
-    .sort({ changedAt: -1 })
-    .skip(skip)
-    .limit(limit)
-    .populate("user", "fullname email roll_no");
-
-  return res.status(200).json(
-    new ApiResponse(200, { history, currentPage: page }, "Equipment history fetched successfully")
-  );
-});
-
-const getGames = asyncHandler(async (req, res) => {
-  const games = await Game.find();
-  // We need to fetch associated equipments for each game
-  // Wait, Mongoose Game might not have an equipments field, but equipments refer to Game?
-  // Let's return just games or attach equipments manually if needed by frontend
-  // Assume we will return equipments as an empty array or handle properly.
-  const gamesWithEquipments = await Promise.all(games.map(async (game) => {
-    // If Equipment has games array:
-    const equipments = await Equipment.find(); // For now just sending all or something? 
-    // In Prisma, Game has an equipments array. If it's missing in our Mongoose, we'll just ignore it.
-    return { ...game.toObject(), equipments: [] };
-  }));
-  return res.status(200).json(new ApiResponse(200, gamesWithEquipments, "Games fetched successfully"));
-});
-
-export {
-  loginAdmin,
-  logoutAdmin,
-  refreshAccessToken,
-  updateAccountDetails,
-  getCurrentAdmin,
-  registerAdmin,
-  dashboardDetails,
-  updateEquipment,
-  addGame,
-  removeGame,
-  getGames,
-  addEquipment,
-  removeEquipment,
-  makeAnnouncement,
-  getAnnouncements,
-  getNoOfAnnouncements,
-  deleteAnnouncement,
-  updateTicket,
-  getNoOfActiveTickets,
-  getActiveTickets,
-  getRecentEquipmentHistory,
-  getEquipmentRecentHistoryDict,
-  getNoOfEquipmentHistory,
-  getEquipmentHistory,
-  getEquipment,
-  getUserByRollNo,
-  getRooms,
-  updateRoom
+export const search = async (req, res) => {
+  const { q } = req.query;
+  const contains = { contains: q, mode: "insensitive" };
+  const [equipment, students, rooms, tickets] = await Promise.all([
+    prisma.equipment.findMany({ where: { name: contains }, take: 6, orderBy: { name: "asc" }, select: { id: true, name: true, status: true } }),
+    prisma.user.findMany({
+      where: { OR: [{ fullname: contains }, { roll_no: contains }, { email: contains }] },
+      take: 6,
+      orderBy: { fullname: "asc" },
+      select: { id: true, fullname: true, roll_no: true, email: true },
+    }),
+    prisma.room.findMany({ where: { name: contains }, take: 4, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.ticket.findMany({
+      where: { heading: contains },
+      take: 4,
+      orderBy: { updatedAt: "desc" },
+      select: { id: true, heading: true, status: true },
+    }),
+  ]);
+  return ok(res, { equipment, students, rooms, tickets }, "Search results");
 };

@@ -1,839 +1,441 @@
-import { asyncHandler } from "../utils/asyncHandler.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import jwt from "jsonwebtoken";
-import { createEmailTransporter } from "../utils/mailtransporter.util.js";
-import { randomBytes } from "crypto";
-import { hashPassword, isPasswordCorrect } from "../utils/auth.js";
-import { User } from "../models/user.model.js";
-import { PendingUser } from "../models/pendingUser.model.js";
-import { Message } from "../models/message.model.js";
-import { Ticket } from "../models/ticket.model.js";
-import { Equipment } from "../models/equipment.model.js";
-import { Announcement } from "../models/announcement.model.js";
-import { Room } from "../models/room.model.js";
-import { Game } from "../models/game.model.js";
+import { prisma } from "../db/index.js";
+import { publish } from "../lib/events.js";
+import { deliverCode } from "../utils/mail.js";
+import { USER_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
+import { cookieOptions, generateOtp, hashPassword, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
+import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
+import { getStanding } from "../services/standing.service.js";
+import { listEquipmentForStudent } from "../services/equipment.service.js";
+import { countOpenTicketsForUser } from "../services/tickets.service.js";
+import { listUpcomingBookingsForUser } from "../services/rooms.service.js";
+import { checkCode, CODE_FIELDS, issueCode } from "../services/codes.service.js";
 
-// Generate Access and Refresh Tokens
-const generateAccessTokenAndRefreshTokens = async (userId) => {
+const publicUser = (id) => prisma.user.findUnique({ where: { id }, select: USER_PUBLIC_FIELDS });
+
+/** Messages the receiver hasn't opened yet */
+const unreadMessageWhere = (userId) => ({ receiverId: userId, status: { in: ["sent", "received"] } });
+
+// ---------------------------------------------------------------- account
+
+export const registerUser = async (req, res) => {
+  const { fullname, email, username, roll_no, password, phone_number } = req.body;
+  const rollNo = normalizeRollNo(roll_no);
+
+  // A sign-up that hasn't been confirmed holds nothing: a newer sign-up with the same email, username,
+  // phone number or roll number replaces it, so nobody can block a classmate by signing up as them.
+  const clashes = await prisma.user.findMany({
+    where: { OR: [{ username }, { email }, { phone_number }, { roll_no: rollNo }] },
+    select: { id: true, isVerified: true, username: true, email: true, phone_number: true },
+  });
+  const taken = clashes.find((u) => u.isVerified);
+  if (taken) {
+    const [path, label] =
+      taken.email === email
+        ? ["email", "email"]
+        : taken.username === username
+          ? ["username", "username"]
+          : taken.phone_number === phone_number
+            ? ["phone_number", "phone number"]
+            : ["roll_no", "roll number"];
+    throw new ApiError(409, `An account with that ${label} already exists.`, [{ path, message: `That ${label} is already registered.` }]);
+  }
+
+  const code = generateOtp();
+  const hashedPassword = await hashPassword(password);
+  const user = await prisma.$transaction(async (tx) => {
+    await tx.user.deleteMany({ where: { id: { in: clashes.map((u) => u.id) }, isVerified: false } });
+    return tx.user.create({
+      data: {
+        fullname,
+        email,
+        username,
+        roll_no: rollNo,
+        phone_number,
+        password: hashedPassword,
+        emailVerificationToken: code,
+        emailVerificationExpires: new Date(Date.now() + CODE_FIELDS.verification.ttl),
+        isVerified: false,
+      },
+      select: USER_PUBLIC_FIELDS,
+    });
+  });
+
+  let delivered;
   try {
-    const user = await User.findById(userId);
-
-    if (!user) {
-      throw new ApiError(404, "User not found");
-    }
-
-    const accessToken = user.generateAccessToken();
-    const refreshToken = user.generateRefreshToken();
-
-    user.refreshToken = refreshToken;
-    await user.save({ validateBeforeSave: false });
-
-    return { accessToken, refreshToken };
+    delivered = await deliverCode({ purpose: "verification", to: user.email, name: user.fullname, code, expiresIn: "24 hours" });
+  } catch (error) {
+    // In production an account nobody can verify is useless; undo it so the person can retry
+    await prisma.user.delete({ where: { id: user.id } });
+    throw new ApiError(502, "We couldn't send the verification email. Try again in a few minutes.");
   }
-  catch (error) {
-    throw new ApiError(500, "Error while generating tokens");
-  }
+
+  return res
+    .status(201)
+    .json(
+      new ApiResponse(
+        201,
+        { user, emailDelivered: delivered },
+        delivered
+          ? "Account created. Check your email for the verification code."
+          : "Account created. Email isn't set up on this server, so the code is in the backend log."
+      )
+    );
 };
 
-// User Registration
-const registerUser = asyncHandler(async (req, res) => {
-  const { fullname, email, username, roll_no, password, phone_number } = req.body;
+export const verifyEmail = async (req, res) => {
+  const { email, token } = req.body;
+  const userId = await checkCode("verification", email, token);
+  if (!userId) throw new ApiError(400, "That code is wrong or has expired. Ask for a new one.");
 
-  // Check for empty fields
-  if ([fullname, email, username, password, phone_number].some((field) => !field || field.trim() === "")) {
-    throw new ApiError(400, "All fields are required");
-  }
-
-  if (!email.toLowerCase().endsWith('@iiita.ac.in')) {
-    throw new ApiError(400, "Registration is only allowed with IIITA student email IDs (@iiita.ac.in)");
-  }
-
-  // Phone number validation (basic 10-digit validation)
-  const phoneRegex = /^\d{10}$/;
-  if (!phoneRegex.test(phone_number)) {
-    throw new ApiError(400, "Phone number must be 10 digits");
-  }
-
-  // Password strength validation
-  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-  if (!passwordRegex.test(password)) {
-    throw new ApiError(400, "Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character");
-  }
-
-  // Check if user already exists
-  const existedUser = await User.findOne({
-    $or: [
-      { username: username.toLowerCase() },
-      { email: email.toLowerCase() },
-      { phone_number }
-    ]
+  await prisma.user.update({
+    where: { id: userId },
+    data: { isVerified: true, emailVerificationToken: null, emailVerificationExpires: null, emailVerificationAttempts: 0 },
   });
+  return res.status(200).json(new ApiResponse(200, await publicUser(userId), "Email confirmed. You can sign in now."));
+};
 
-  if (existedUser) {
-    throw new ApiError(409, "User with email, username, or phone number already exists");
+export const resendVerificationEmail = async (req, res) => {
+  const { email } = req.body;
+  const user = await prisma.user.findUnique({ where: { email } });
+  // Same answer whether or not the account exists, so emails can't be probed
+  const generic = new ApiResponse(200, {}, "If that account exists and isn't confirmed yet, a new code is on its way.");
+  if (!user || user.isVerified) return res.status(200).json(generic);
+
+  const code = await issueCode(user, "verification");
+  if (code) await deliverCode({ purpose: "verification", to: user.email, name: user.fullname, code, expiresIn: "24 hours" });
+  return res.status(200).json(generic);
+};
+
+export const loginUser = async (req, res) => {
+  const { email: identifier, password } = req.body;
+  const user = await prisma.user.findFirst({ where: { OR: [{ username: identifier }, { email: identifier }] } });
+
+  // One message for unknown account and wrong password so accounts can't be probed
+  if (!user || !(await isPasswordCorrect(password, user.password))) {
+    throw new ApiError(401, "That email or username and password don't match.");
   }
-
-  // Generate email verification token
-  const emailVerificationToken = Math.floor(100000 + Math.random() * 900000).toString();
-
-  const hashedPassword = await hashPassword(password);
-
-  // Remove any existing pending user with matching email, username, or phone to allow re-registration
-  await PendingUser.deleteMany({
-    $or: [
-      { email: email.toLowerCase() },
-      { username: username.toLowerCase() },
-      { phone_number }
-    ]
-  });
-
-  // Create pending user with verification token
-  let user;
-  try {
-    user = await PendingUser.create({
-      fullname,
-      email: email.toLowerCase(),
-      password: hashedPassword,
-      roll_no,
-      phone_number,
-      username: username.toLowerCase(),
-      emailVerificationToken,
-      emailVerificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-    });
-  } catch (dbError) {
-    console.error("PendingUser creation error:", dbError);
-    throw new ApiError(500, "Failed to create pending registration. " + dbError.message);
-  }
-
-  console.log("PendingUser created successfully:", user._id);
-
-  // Send verification email
-  const verificationMessage = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #333;">Email Verification</h1>
-        <p>Hello ${user.fullname},</p>
-        <p>Thank you for registering! Please use the following verification code to activate your account:</p>
-        
-        <div style="background-color: #f4f4f4; padding: 20px; text-align: center; margin: 30px 0; border-radius: 8px;">
-            <div style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #007bff;">
-                ${emailVerificationToken}
-            </div>
-        </div>
-        
-        <p><strong>⏰ This verification code will expire in 24 hours.</strong></p>
-        <p>If you didn't create an account, please ignore this email.</p>
-    </div>
-    `;
-
-  try {
-    const transporter = createEmailTransporter();
-    await transporter.sendMail({
-      from: `"Smart-Sac" <${process.env.EMAIL_USER}>`,
-      to: user.email,
-      subject: 'Verify Your Email Address',
-      html: verificationMessage
-    });
-
-    // We return a limited subset for the UI to know it succeeded
-    return res.status(201).json(
-      new ApiResponse(201, { email: user.email }, "Verification code sent to your email. Please verify to complete registration.")
-    );
-
-  } catch (emailError) {
-    await PendingUser.findByIdAndDelete(user._id);
-    console.error("Email sending error:", emailError);
-    throw new ApiError(500, "Error sending verification email. Please try again.");
-  }
-});
-
-// User Login
-const loginUser = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-  if (!email) {
-    throw new ApiError(400, "username or email is required");
-  }
-
-  const user = await User.findOne({
-    $or: [
-      { username: email.toLowerCase() },
-      { email: email.toLowerCase() }
-    ]
-  });
-
-  if (!user) {
-    throw new ApiError(400, "user not found");
-  }
-
   if (!user.isVerified) {
-    throw new ApiError(403, "Please verify your email before logging in.");
+    throw new ApiError(403, "Confirm your email before signing in. We can send a new code.", [
+      { code: "EMAIL_NOT_VERIFIED", email: user.email },
+    ]);
   }
 
-  const ispassvalid = await user.isPasswordCorrect(password);
-  if (!ispassvalid) {
-    throw new ApiError(401, "invalid password");
-  }
+  const { accessToken, refreshToken } = await startSession(user, ROLES.USER);
+  return res
+    .status(200)
+    .cookie("accessToken", accessToken, cookieOptions)
+    .cookie("refreshToken", refreshToken, cookieOptions)
+    .json(new ApiResponse(200, { user: await publicUser(user.id) }, "Signed in"));
+};
 
-  const { accessToken, refreshToken } = await generateAccessTokenAndRefreshTokens(user._id);
+export const logoutUser = async (req, res) => {
+  await endSession(req.sessionId);
+  return res
+    .status(200)
+    .clearCookie("accessToken", cookieOptions)
+    .clearCookie("refreshToken", cookieOptions)
+    .json(new ApiResponse(200, {}, "Signed out"));
+};
 
-  const loggedinUser = await User.findById(user._id).select("-password -refreshToken");
+export const refreshAccessToken = async (req, res) => {
+  const incoming = req.cookies?.refreshToken || req.body?.refreshToken;
+  if (!incoming) throw new ApiError(401, "Sign in again.");
 
-  const options = {
-    httpOnly: true,
-    secure: true,
-    sameSite: "none",
-  };
+  const { tokens } = await rotateSession(incoming, ROLES.USER);
+  const { accessToken, refreshToken } = tokens;
+  return res
+    .status(200)
+    .cookie("accessToken", accessToken, cookieOptions)
+    .cookie("refreshToken", refreshToken, cookieOptions)
+    .json(new ApiResponse(200, {}, "Session refreshed"));
+};
 
-  return res.status(200)
-    .cookie("accessToken", accessToken, options)
-    .cookie("refreshToken", refreshToken, options)
-    .json(new ApiResponse(
-      200,
-      {
-        user: loggedinUser,
-        accessToken,
-        refreshToken
-      },
-      "user loggin in succesfully",
-    ))
-});
-
-// Verify Email Token
-const verifyEmail = asyncHandler(async (req, res) => {
-  const { token, email } = req.body;
-
-  if (!token || !email) {
-    throw new ApiError(400, "Token and email are required");
-  }
-
-  const pendingUser = await PendingUser.findOne({
-    email: email.toLowerCase(),
-    emailVerificationToken: token,
-    emailVerificationExpires: { $gt: new Date() }
-  });
-
-  if (!pendingUser) {
-    throw new ApiError(400, "Invalid or expired verification token");
-  }
-
-  const newUser = new User({
-    fullname: pendingUser.fullname,
-    email: pendingUser.email,
-    password: pendingUser.password,
-    roll_no: pendingUser.roll_no,
-    phone_number: pendingUser.phone_number,
-    username: pendingUser.username,
-    isVerified: true
-  });
-  
-  newUser.unmarkModified('password');
-  await newUser.save();
-
-  await PendingUser.findByIdAndDelete(pendingUser._id);
-
-  const verifiedUser = await User.findById(newUser._id).select("-password -refreshToken");
-
-  return res.status(200).json(
-    new ApiResponse(200, verifiedUser, "Email verified successfully")
-  );
-});
-
-// Resend Verification Email
-const resendVerificationEmail = asyncHandler(async (req, res) => {
-  const { email } = req.body;
-
-  if (!email) {
-    throw new ApiError(400, "Email is required");
-  }
-
-  const pendingUser = await PendingUser.findOne({ email: email.toLowerCase() });
-
-  if (!pendingUser) {
-    const verifiedUser = await User.findOne({ email: email.toLowerCase() });
-    if (verifiedUser) {
-      throw new ApiError(400, "Email is already verified");
-    }
-    return res.status(200).json(
-      new ApiResponse(200, {}, "If an account exists with this email, a verification token has been sent")
-    );
-  }
-
-  const emailVerificationToken = Math.floor(100000 + Math.random() * 900000).toString();
-
-  pendingUser.emailVerificationToken = emailVerificationToken;
-  pendingUser.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  await pendingUser.save();
-
-  const verificationMessage = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #333;">Email Verification</h1>
-        <p>Hello ${pendingUser.fullname},</p>
-        <p>Here is your new verification code:</p>
-        <div style="background-color: #f4f4f4; padding: 20px; text-align: center; margin: 30px 0; border-radius: 8px;">
-            <div style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #007bff;">
-                ${emailVerificationToken}
-            </div>
-        </div>
-        <p><strong>⏰ This verification code will expire in 24 hours.</strong></p>
-    </div>
-    `;
-
-  try {
-    const transporter = createEmailTransporter();
-    await transporter.sendMail({
-      from: `"Smart-Sac" <${process.env.EMAIL_USER}>`,
-      to: pendingUser.email,
-      subject: 'Verify Your Email Address',
-      html: verificationMessage
-    });
-
-    return res.status(200).json(
-      new ApiResponse(200, {}, "Verification email sent successfully")
-    );
-  } catch (error) {
-    console.error("Email sending error:", error);
-    throw new ApiError(500, "Error sending verification email");
-  }
-});
-
-const logoutUser = asyncHandler(async (req, res) => {
-  const userId = req.user?._id || req.user?.id || req.body?.user;
-  await User.findByIdAndUpdate(userId, {
-    $unset: { refreshToken: 1 }
-  });
-
-  const options = {
-    httpOnly: true,
-    secure: true,
-    sameSite: "none",
-  };
-
-  return res.status(200)
-    .clearCookie("accessToken", options)
-    .clearCookie("refreshToken", options)
-    .json({ message: "User logged out successfully" });
-});
-
-const refreshAccessToken = asyncHandler(async (req, res) => {
-  const incomingRefreshToken = req.cookies.refreshToken || req.body.refreshToken;
-  if (!incomingRefreshToken) {
-    throw new ApiError(500, "generating refresh token failed");
-  }
-
-  try {
-    if (!process.env.REFRESH_TOKEN_SECRET) {
-      throw new ApiError(500, "Server misconfiguration: missing REFRESH_TOKEN_SECRET");
-    }
-    const decodedToken = jwt.verify(
-      incomingRefreshToken,
-      process.env.REFRESH_TOKEN_SECRET
-    );
-    const user = await User.findById(decodedToken?._id || decodedToken?.id);
-    if (!user) {
-      throw new ApiError(401, "invalid refresh token");
-    }
-    if (incomingRefreshToken !== user?.refreshToken) {
-      throw new ApiError(401, "not same");
-    }
-    const options = {
-      httpOnly: true,
-      secure: true,
-      sameSite: "none",
-    };
-
-    const { accessToken, refreshToken } = await generateAccessTokenAndRefreshTokens(user._id);
-    return res.status(200)
-      .cookie("accessToken", accessToken, options)
-      .cookie("refreshToken", refreshToken, options)
-      .json(new ApiResponse(
-        200,
-        { accessToken, refreshToken },
-        "user logged in successfully",
-      ))
-  } catch (error) {
-    throw new ApiError(501, error?.message || "Internal Error");
-  }
-})
-
-const changeCurrentPassword = asyncHandler(async (req, res) => {
+export const changeCurrentPassword = async (req, res) => {
   const { oldPassword, newPassword } = req.body;
-  const userId = req.user?._id || req.user?.id;
-  const user = await User.findById(userId);
+  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+  if (!(await isPasswordCorrect(oldPassword, user.password))) {
+    throw new ApiError(400, "Your current password is wrong.", [{ path: "oldPassword", message: "Your current password is wrong." }]);
+  }
+  if (oldPassword === newPassword) {
+    throw new ApiError(400, "Choose a password you haven't been using.", [{ path: "newPassword", message: "Choose a different password." }]);
+  }
 
-  const isPassCorrect = await user.isPasswordCorrect(oldPassword);
-  if (!isPassCorrect) throw new ApiError(400, "invalid old password");
+  await prisma.user.update({ where: { id: user.id }, data: { password: await hashPassword(newPassword) } });
+  // Anyone signed in elsewhere with the old password is signed out; this device stays signed in
+  await endSessionsFor({ userId: user.id }, { except: req.sessionId });
+  return res.status(200).json(new ApiResponse(200, {}, "Password changed. You've been signed out on other devices."));
+};
 
-  user.password = newPassword; // Will be hashed in pre-save hook
-  await user.save();
-
-  return res.status(200).json(new ApiResponse(200, {}, "password changed"));
-});
-
-const forgotPassword = asyncHandler(async (req, res) => {
+export const forgotPassword = async (req, res) => {
   const { email } = req.body;
-  if (!email) {
-    throw new ApiError(400, "Email is required");
-  }
-  const user = await User.findOne({ email: email.toLowerCase() });
-  if (!user) {
-    return res.status(200).json(
-      new ApiResponse(200, {}, "If an account exists with this email, a password reset token has been sent")
-    );
-  }
+  const generic = new ApiResponse(200, {}, "If that account exists, a reset code is on its way.");
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (!user) return res.status(200).json(generic);
 
-  const resetToken = Math.floor(100000 + Math.random() * 900000).toString();
+  const code = await issueCode(user, "reset");
+  if (code) await deliverCode({ purpose: "password reset", to: user.email, name: user.fullname, code, expiresIn: "10 minutes" });
+  return res.status(200).json(generic);
+};
 
-  user.passwordResetToken = resetToken;
-  user.passwordResetExpires = new Date(Date.now() + 10 * 60 * 1000);
-  await user.save({ validateBeforeSave: false });
+// Checking the code here uses up an attempt too, so the check-then-reset flow takes two of them
+export const verifyResetToken = async (req, res) => {
+  const userId = await checkCode("reset", req.body.email, req.body.token);
+  if (!userId) throw new ApiError(400, "That code is wrong or has expired. Ask for a new one.");
+  return res.status(200).json(new ApiResponse(200, { verified: true }, "Code accepted"));
+};
 
-  const message = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-      <h1 style="color: #333;">Password Reset Token</h1>
-      <p>Hello ${user.fullname || 'User'},</p>
-      <p>You requested a password reset. Please use the following token to reset your password:</p>
-      
-      <div style="background-color: #f4f4f4; padding: 20px; text-align: center; margin: 30px 0; border-radius: 8px;">
-        <div style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #007bff;">
-          ${resetToken}
-        </div>
-      </div>
-      <p><strong>⏰ This token will expire in 10 minutes.</strong></p>
-    </div>
-  `;
+export const resetPassword = async (req, res) => {
+  const { email, token, newPassword } = req.body;
+  const userId = await checkCode("reset", email, token);
+  if (!userId) throw new ApiError(400, "That code is wrong or has expired. Ask for a new one.");
 
-  try {
-    const transporter = createEmailTransporter();
-    await transporter.sendMail({
-      from: `"Smart-Sac" <${process.env.EMAIL_USER}>`,
-      to: user.email,
-      subject: 'Password Reset Token',
-      html: message
-    })
-
-    return res.status(200).json(
-      new ApiResponse(200, {}, "If an account exists with this email, a password reset token has been sent")
-    );
-  } catch (error) {
-    console.error("Email sending error:", error);
-    throw new ApiError(500, "Error sending email. Please check server logs.");
-  }
-});
-
-const verifyResetToken = asyncHandler(async (req, res, next) => {
-  const { token } = req.body;
-  if (!token) {
-    throw new ApiError(400, "Token is required");
-  }
-
-  const user = await User.findOne({
-    passwordResetToken: token,
-    passwordResetExpires: { $gt: new Date() }
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      password: await hashPassword(newPassword),
+      passwordResetToken: null,
+      passwordResetExpires: null,
+      passwordResetAttempts: 0,
+    },
   });
+  await endSessionsFor({ userId });
+  return res.status(200).json(new ApiResponse(200, {}, "Password reset. Sign in with your new password."));
+};
 
-  if (!user) {
-    throw new ApiError(400, "Invalid or expired reset token");
+/**
+ * Delete the signed-in student's account. Messages, tickets, bookings, notifications and sessions go
+ * with it (schema cascades); loans stay under the roll number, so a borrowing block can't be dodged.
+ */
+export const deleteAccount = async (req, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { id: true, password: true, roll_no: true } });
+  if (!(await isPasswordCorrect(req.body.password, user.password))) {
+    throw new ApiError(400, "Your password is wrong.", [{ path: "password", message: "Your password is wrong." }]);
   }
-  return res.status(200).json(
-    new ApiResponse(200, { verified: true, token }, "Token verified successfully")
-  );
-});
+  // The desk needs the phone number on the account to chase anything still out
+  const out = await prisma.loan.count({ where: { roll_no: normalizeRollNo(user.roll_no), returnedAt: null } });
+  if (out > 0) throw new ApiError(409, "Return what you have out first, then delete your account.");
 
-const resetPassword = asyncHandler(async (req, res) => {
-  const { token, newPassword, confirmPassword } = req.body;
+  await prisma.user.delete({ where: { id: user.id } });
+  // A hold or room booking it had is gone too
+  publish("equipment.changed", {}, { everyone: true });
+  publish("room.changed", {}, { everyone: true });
+  return res
+    .status(200)
+    .clearCookie("accessToken", cookieOptions)
+    .clearCookie("refreshToken", cookieOptions)
+    .json(new ApiResponse(200, {}, "Account deleted"));
+};
 
-  if (!token) throw new ApiError(400, "Reset token is missing");
-  if (!newPassword || !confirmPassword) throw new ApiError(400, "Token and passwords are required");
-  if (newPassword !== confirmPassword) throw new ApiError(400, "Passwords do not match");
-
-  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-  if (!passwordRegex.test(newPassword)) {
-    throw new ApiError(400, "Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character");
-  }
-
-  const user = await User.findOne({
-    passwordResetToken: token,
-    passwordResetExpires: { $gt: new Date() }
+/** The signed-in student, plus what they have out and their borrowing standing */
+export const getCurrentUser = async (req, res) => {
+  const now = new Date();
+  const userDetails = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { ...USER_PUBLIC_FIELDS, games: { include: { game: true } } },
   });
+  const rollNo = normalizeRollNo(userDetails.roll_no);
 
-  if (!user) {
-    throw new ApiError(400, "Invalid or expired reset token");
-  }
-
-  user.password = newPassword;
-  user.passwordResetToken = undefined;
-  user.passwordResetExpires = undefined;
-  user.refreshToken = undefined;
-  await user.save();
-
-  return res.status(200).json(
-    new ApiResponse(200, {}, "Password reset successful. Please login with your new password.")
-  );
-});
-
-const getCurrentUser = asyncHandler(async (req, res) => {
-  const userId = req.user?._id || req.user?.id;
-  const user = await User.findById(userId).populate("games.game").select("-password -refreshToken");
-
-  const bookedItems = await Equipment.find({ user: userId });
+  const [loans, standing, reservation, roomBookings] = await Promise.all([
+    prisma.loan.findMany({
+      where: { roll_no: rollNo, returnedAt: null },
+      orderBy: { dueAt: "asc" },
+      select: { id: true, issuedAt: true, dueAt: true, equipment: { select: { id: true, name: true } } },
+    }),
+    getStanding(rollNo, now),
+    prisma.equipment.findFirst({
+      where: { reservedById: req.user.id, reservedUntil: { gt: now }, status: "available" },
+      select: { id: true, name: true, reservedUntil: true },
+    }),
+    listUpcomingBookingsForUser(req.user.id, now),
+  ]);
 
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        userDetails: user,
-        bookedItems,
+        userDetails,
+        loans: loans.map((l) => ({ ...l, overdue: l.dueAt < now })),
+        standing,
+        reservation,
+        roomBookings,
       },
-      "Current user and booked items fetched successfully"
-    )
-  )
-})
-
-const updateAccountDetails = asyncHandler(async (req, res) => {
-  const userId = req.user?._id || req.user?.id;
-  const allowedFields = ["phone_number", "fullname", "achievements"];
-  const updates = {};
-
-  for (const field of allowedFields) {
-    if (req.body[field] && req.body[field].toString().trim() !== "") {
-      updates[field] = req.body[field];
-    }
-  }
-
-  if (updates.phone_number) {
-    const phoneRegex = /^\d{10}$/;
-    if (!phoneRegex.test(updates.phone_number)) {
-      throw new ApiError(400, "Phone number must be 10 digits");
-    }
-    const existingPhone = await User.findOne({
-      phone_number: updates.phone_number,
-      _id: { $ne: userId }
-    });
-    if (existingPhone) throw new ApiError(409, "Phone number already in use");
-  }
-
-  if (req.body.email) {
-    let email = req.body.email.toLowerCase().trim();
-    if (!email.endsWith('@iiita.ac.in')) {
-      throw new ApiError(400, "Only IIITA student email IDs (@iiita.ac.in) are allowed");
-    }
-    const existingEmail = await User.findOne({
-      email, _id: { $ne: userId }
-    });
-    if (existingEmail) throw new ApiError(409, "Email already in use");
-    updates.email = email;
-  }
-
-  const userGames = req.body.games;
-  if (userGames) {
-    if (!Array.isArray(userGames)) throw new ApiError(400, "Games must be an array");
-    for (const g of userGames) {
-      if (!g.game || g.rating === undefined) {
-        throw new ApiError(400, "Each game must include both game and rating");
-      }
-      if (typeof g.rating !== "number" || g.rating < 0 || g.rating > 5) {
-        throw new ApiError(400, "Game rating must be a number between 0 and 5");
-      }
-    }
-    updates.games = userGames;
-  }
-
-  if (Object.keys(updates).length === 0 && !userGames) {
-    throw new ApiError(400, "At least one field is required to update");
-  }
-
-  const updatedUser = await User.findByIdAndUpdate(
-    userId,
-    { $set: updates },
-    { new: true }
-  ).populate("games.game").select("-password -refreshToken");
-
-  return res.status(200).json(new ApiResponse(200, updatedUser, "Account details updated successfully"));
-});
-
-const dashboardDetails = asyncHandler(async (req, res) => {
-  const user = req.user;
-  const userId = user?._id || user?.id;
-  if (!userId) throw new ApiError(500, "no user found");
-
-  const [
-    numberOfUnreadMessages,
-    numberOfOpenTickets,
-    equipment,
-    announcements,
-    rooms
-  ] = await Promise.all([
-    Message.countDocuments({ receiver: userId, status: { $nin: ["read", "unsent"] } }),
-    Ticket.countDocuments({ sender: userId, status: "open" }),
-    Equipment.find().populate("user", "fullname phone_number"),
-    Announcement.find().sort({ createdAt: -1 }).limit(2),
-    Room.find().populate("user", "fullname phone_number")
-  ]);
-
-  return res.status(200).json(
-    new ApiResponse(
-      200,
-      { unreadMessages: numberOfUnreadMessages, openTickets: numberOfOpenTickets, equipment, announcements, rooms },
-      "Dashboard details sent"
+      "Current user"
     )
   );
-});
+};
 
-const getAllPlayers = asyncHandler(async (req, res) => {
-  const userId = req.user?._id || req.user?.id;
-  const players = await User.find({ _id: { $ne: userId } })
-    .select("fullname games")
-    .populate("games.game", "name");
+export const updateAccountDetails = async (req, res) => {
+  const { games, ...fields } = req.body;
+  const userId = req.user.id;
 
-  if (!players) {
-    throw new ApiError(404, "No players found");
-  }
-  return res.status(200).json(new ApiResponse(200, players, "Players fetched successfully"));
-});
-
-const getPlayers = asyncHandler(async (req, res) => {
-  const { gameIds } = req.query;
-  const userId = req.user?._id || req.user?.id;
-
-  if (!gameIds) {
-    throw new ApiError(400, "Please provide at least one game ID in query (e.g. ?gameIds=id1,id2)");
+  if (fields.phone_number) {
+    const taken = await prisma.user.findFirst({
+      where: { phone_number: fields.phone_number, id: { not: userId } },
+      select: { id: true },
+    });
+    if (taken) throw new ApiError(409, "That phone number is already registered.", [{ path: "phone_number", message: "Already registered to another account." }]);
   }
 
-  const gameIdArray = gameIds.split(",");
-
-  const players = await User.find({
-    _id: { $ne: userId },
-    "games.game": { $in: gameIdArray }
-  }).select("fullname games").populate("games.game", "name");
-
-  if (!players || players.length === 0) {
-    throw new ApiError(404, "No players found for the specified games");
+  if (games) {
+    const known = await prisma.game.count({ where: { id: { in: games.map((g) => g.game) } } });
+    if (known !== new Set(games.map((g) => g.game)).size) throw new ApiError(400, "One of those games doesn't exist any more.");
   }
 
-  return res.status(200).json(new ApiResponse(200, players, "Players fetched successfully"));
-});
+  const updated = await prisma.$transaction(async (tx) => {
+    if (Object.keys(fields).length > 0) await tx.user.update({ where: { id: userId }, data: fields });
+    if (games) {
+      await tx.userGameRating.deleteMany({ where: { userId } });
+      await tx.userGameRating.createMany({ data: games.map((g) => ({ userId, gameId: g.game, rating: g.rating })) });
+    }
+    return tx.user.findUnique({ where: { id: userId }, select: { ...USER_PUBLIC_FIELDS, games: { include: { game: true } } } });
+  });
 
-const sendMessage = asyncHandler(async (req, res) => {
+  return res.status(200).json(new ApiResponse(200, updated, "Profile saved"));
+};
+
+// ---------------------------------------------------------------- dashboard
+
+export const dashboardDetails = async (req, res) => {
+  const userId = req.user.id;
+  const now = new Date();
+  const [unreadMessages, openTickets, unreadNotifications, equipment, announcements, standing] = await Promise.all([
+    prisma.message.count({ where: unreadMessageWhere(userId) }),
+    countOpenTicketsForUser(userId),
+    prisma.notification.count({ where: { userId, readAt: null } }),
+    listEquipmentForStudent(req.user, now),
+    prisma.announcement.findMany({ orderBy: { createdAt: "desc" }, take: 2 }),
+    getStanding(normalizeRollNo(req.user.roll_no), now),
+  ]);
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, { unreadMessages, openTickets, unreadNotifications, equipment, announcements, standing }, "Dashboard"));
+};
+
+// ---------------------------------------------------------------- players and chat
+
+export const getAllPlayers = async (req, res) => {
+  const players = await prisma.user.findMany({
+    where: { id: { not: req.user.id }, isVerified: true },
+    orderBy: { fullname: "asc" },
+    select: { id: true, fullname: true, games: { include: { game: { select: { id: true, name: true } } } } },
+  });
+  return res.status(200).json(new ApiResponse(200, players, "Players"));
+};
+
+export const getGames = async (req, res) => {
+  const games = await prisma.game.findMany({ orderBy: { name: "asc" } });
+  return res.status(200).json(new ApiResponse(200, games, "Games"));
+};
+
+export const sendMessage = async (req, res) => {
   const { receiverId, content } = req.body;
-  const senderId = req.user?._id || req.user?.id;
+  const senderId = req.user.id;
+  if (receiverId === senderId) throw new ApiError(400, "You can't message yourself.");
 
-  if (!receiverId || !content) {
-    throw new ApiError(400, "Receiver ID and content are required");
-  }
+  const receiver = await prisma.user.findUnique({ where: { id: receiverId }, select: { id: true } });
+  if (!receiver) throw new ApiError(404, "That student doesn't exist.");
 
-  const message = await Message.create({
-    sender: senderId,
-    receiver: receiverId,
-    content: content,
-    status: "sent"
-  });
+  const message = await prisma.message.create({ data: { senderId, receiverId, content, status: "sent" } });
+  publish("message.new", { messageId: message.id, senderId, receiverId }, { users: [senderId, receiverId] });
 
-  return res.status(201).json(new ApiResponse(201, message, "Message sent successfully"));
-});
-
-const getConversations = asyncHandler(async (req, res) => {
-  const userId = req.user?._id || req.user?.id;
-
-  const conversations = await Message.aggregate([
-    {
-      $match: {
-        $or: [{ sender: userId }, { receiver: userId }]
-      }
-    },
-    {
-      $sort: { createdAt: -1 }
-    },
-    {
-      $group: {
-        _id: {
-          $cond: [
-            { $eq: ["$sender", userId] },
-            "$receiver",
-            "$sender"
-          ]
-        },
-        lastMessage: { $first: "$content" },
-        lastMessageStatus: { $first: "$status" },
-        lastMessageSender: { $first: "$sender" },
-        lastMessageCreatedAt: { $first: "$createdAt" },
-        unreadCount: {
-          $sum: {
-            $cond: [
-              { $and: [{ $eq: ["$receiver", userId] }, { $eq: ["$status", "received"] }] },
-              1,
-              0
-            ]
-          }
-        }
-      }
-    },
-    {
-      $lookup: {
-        from: "users",
-        localField: "_id",
-        foreignField: "_id",
-        as: "otherUser"
-      }
-    },
-    {
-      $unwind: "$otherUser"
-    },
-    {
-      $project: {
-        otherUser: {
-          id: "$otherUser._id",
-          fullname: "$otherUser.fullname",
-          sport: "N/A"
-        },
-        lastMessage: 1,
-        lastMessageStatus: 1,
-        lastMessageSender: 1,
-        lastMessageCreatedAt: 1,
-        unreadCount: 1
-      }
-    },
-    {
-      $sort: { lastMessageCreatedAt: -1 }
-    }
-  ]);
-
-  return res.status(200).json(new ApiResponse(200, conversations, "Conversations fetched successfully"));
-});
-
-const getMessages = asyncHandler(async (req, res) => {
-  const { otherUserId } = req.params;
-  const userId = req.user?._id || req.user?.id;
-
-  if (!otherUserId) throw new ApiError(400, "The other user's ID is required");
-
-  // Mark all messages from this user as "read"
-  await Message.updateMany(
-    { receiver: userId, sender: otherUserId, status: "received" },
-    { $set: { status: "read" } }
+  return res.status(201).json(
+    new ApiResponse(201, { id: message.id, sender: senderId, content: message.content, createdAt: message.createdAt, status: message.status }, "Sent")
   );
+};
 
-  const messages = await Message.find({
-    $or: [
-      { sender: userId, receiver: otherUserId },
-      { sender: otherUserId, receiver: userId }
-    ]
-  }).sort({ createdAt: 1 });
+export const getConversations = async (req, res) => {
+  const userId = req.user.id;
+  // Latest message per conversation partner, with how many of theirs this student hasn't read
+  const rows = await prisma.$queryRaw`
+    WITH ranked AS (
+      SELECT
+        m.*,
+        CASE WHEN m."senderId" = ${userId} THEN m."receiverId" ELSE m."senderId" END AS "otherUserId",
+        ROW_NUMBER() OVER (
+          PARTITION BY CASE WHEN m."senderId" = ${userId} THEN m."receiverId" ELSE m."senderId" END
+          ORDER BY m."createdAt" DESC
+        ) AS rn
+      FROM "Message" m
+      WHERE m."senderId" = ${userId} OR m."receiverId" = ${userId}
+    )
+    SELECT
+      r."otherUserId", r.content, r.status, r."senderId", r."createdAt",
+      u.fullname AS "otherFullname",
+      (SELECT count(*) FROM "Message" m2
+        WHERE m2."receiverId" = ${userId} AND m2."senderId" = r."otherUserId"
+          AND m2.status IN ('sent', 'received')) AS "unreadCount",
+      (SELECT g.name FROM "UserGameRating" ugr JOIN "Game" g ON g.id = ugr."gameId"
+        WHERE ugr."userId" = r."otherUserId" ORDER BY ugr.rating DESC, g.name ASC LIMIT 1) AS "topGame"
+    FROM ranked r
+    JOIN "User" u ON u.id = r."otherUserId"
+    WHERE r.rn = 1
+    ORDER BY r."createdAt" DESC
+  `;
 
-  const formattedMessages = messages.map(msg => ({
-    id: msg._id,
-    sender: msg.sender,
-    content: msg.content,
-    createdAt: msg.createdAt,
-    status: msg.status
+  const conversations = rows.map((r) => ({
+    otherUser: { id: r.otherUserId, fullname: r.otherFullname, sport: r.topGame ?? null },
+    lastMessage: r.content,
+    lastMessageStatus: r.status,
+    lastMessageSender: r.senderId,
+    lastMessageCreatedAt: r.createdAt,
+    unreadCount: Number(r.unreadCount),
   }));
+  return res.status(200).json(new ApiResponse(200, conversations, "Conversations"));
+};
 
-  return res.status(200).json(new ApiResponse(200, formattedMessages, "Messages fetched successfully"));
-});
+/** One page of a conversation in time order: the latest `limit` messages, or the ones before `before` */
+export const getMessages = async (req, res) => {
+  const { otherUserId } = req.params;
+  const { before, limit } = req.query;
+  const userId = req.user.id;
 
-const newEquipmentTicket = asyncHandler(async (req, res) => {
-  const { equipment, game, heading, details } = req.body;
-  const user = req.user;
-  const userId = user?._id || user?.id;
-
-  if (!equipment || !game || !heading || !details) {
-    throw new ApiError(400, "All fields are required");
-  }
-
-  const ticket = await Ticket.create({
-    heading,
-    content: details,
-    sender: userId
+  const { count } = await prisma.message.updateMany({
+    where: { receiverId: userId, senderId: otherUserId, status: { in: ["sent", "received"] } },
+    data: { status: "read" },
   });
+  // Let the sender's tabs know their messages were read, and this student's other tabs update badges
+  if (count > 0) publish("message.read", { readerId: userId, otherUserId }, { users: [userId, otherUserId] });
 
-  const message = `
-    <h2>New Equipment Request</h2>
-    <p><strong>Game:</strong> ${game}</p>
-    <p><strong>Equipment:</strong> ${equipment}</p>
-    <p><strong>Heading:</strong> ${heading}</p>
-    <p><strong>Details:</strong> ${details}</p>
-    <p><em>Requested by:</em> ${user.fullname || user.email}</p>
-  `;
-
-  try {
-    const transporter = createEmailTransporter();
-    await transporter.sendMail({
-      from: '"Smart-Sac" <' + process.env.EMAIL_USER + '>',
-      to: process.env.SPORTS_HEAD_EMAIL,
-      subject: "New Equipment Request",
-      html: message,
-    });
-    res.status(200).json(new ApiResponse(200, { ticketId: ticket._id }, "New equipment ticket sent successfully"));
-  } catch (error) {
-    throw new ApiError(500, "Failed to send email");
-  }
-});
-
-const brokenEquipmentTicket = asyncHandler(async (req, res) => {
-  const { equipmentId, heading, content } = req.body;
-  const user = req.user;
-  const userId = user?._id || user?.id;
-
-  if (!equipmentId || !heading || !content) {
-    throw new ApiError(400, "All fields are required");
-  }
-
-  const equipmentData = await Equipment.findById(equipmentId);
-  if (!equipmentData) throw new ApiError(404, "Equipment not found");
-
-  const ticket = await Ticket.create({
-    heading,
-    content,
-    equipment: equipmentData._id,
-    sender: userId
+  // Newest first so `take` keeps the latest; one extra row says whether older messages exist
+  const rows = await prisma.message.findMany({
+    where: {
+      OR: [
+        { senderId: userId, receiverId: otherUserId },
+        { senderId: otherUserId, receiverId: userId },
+      ],
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(before && { cursor: { id: before }, skip: 1 }),
+    select: { id: true, senderId: true, content: true, createdAt: true, status: true },
   });
+  const hasMore = rows.length > limit;
+  const messages = rows
+    .slice(0, limit)
+    .reverse()
+    .map((m) => ({ id: m.id, sender: m.senderId, content: m.content, createdAt: m.createdAt, status: m.status }));
 
-  const message = `
-    <h2>Broken Equipment Report</h2>
-    <p><strong>Equipment:</strong> ${equipmentData.name}</p>
-    <p><strong>Heading:</strong> ${heading}</p>
-    <p><strong>Details:</strong> ${content}</p>
-    <p><em>Reported by:</em> ${user.fullname || user.email}</p>
-  `;
+  return res.status(200).json(new ApiResponse(200, { messages, hasMore }, "Messages"));
+};
 
-  try {
-    const transporter = createEmailTransporter();
-    await transporter.sendMail({
-      from: '"Smart-Sac" <' + process.env.EMAIL_USER + '>',
-      to: process.env.SPORTS_HEAD_EMAIL,
-      subject: "Broken Equipment Report",
-      html: message,
-    });
-    res.status(200).json(new ApiResponse(200, { ticketId: ticket._id }, "Broken equipment report sent successfully"));
-  } catch (error) {
-    throw new ApiError(500, "Failed to send email");
-  }
-});
+// ---------------------------------------------------------------- announcements (public)
 
-const getGames = asyncHandler(async (req, res) => {
-  const games = await Game.find();
-  return res.status(200).json(new ApiResponse(200, games, "Games fetched successfully"));
-});
-
-export {
-  registerUser,
-  loginUser,
-  logoutUser,
-  updateAccountDetails,
-  getCurrentUser,
-  changeCurrentPassword,
-  forgotPassword,
-  verifyResetToken,
-  refreshAccessToken,
-  resetPassword,
-  dashboardDetails,
-  getAllPlayers,
-  getPlayers,
-  sendMessage,
-  getConversations,
-  getMessages,
-  getGames,
-  brokenEquipmentTicket,
-  newEquipmentTicket,
-  verifyEmail,
-  resendVerificationEmail
+export const getPublicAnnouncements = async (req, res) => {
+  const pageSize = 10;
+  const { page } = req.query;
+  const [total, announcements] = await Promise.all([
+    prisma.announcement.count(),
+    prisma.announcement.findMany({
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: { id: true, heading: true, content: true, footer: true, createdAt: true },
+    }),
+  ]);
+  return res
+    .status(200)
+    .json(new ApiResponse(200, { announcements, page, totalPages: Math.max(1, Math.ceil(total / pageSize)), total }, "Announcements"));
 };

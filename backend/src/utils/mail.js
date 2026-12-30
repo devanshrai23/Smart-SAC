@@ -43,13 +43,24 @@ export const emailTemplate = ({ title, greeting, lines = [], code, footnote }) =
 </div>`;
 
 /**
- * Email a one-time code. Outside production a broken or missing SMTP setup doesn't block sign-up or
- * password reset: the code is written to the server log instead so it can be typed in by hand.
+ * Outside production a broken or missing SMTP setup doesn't block anyone: the log gets `fallback` instead.
  * Returns whether the email was actually delivered.
  */
-export const deliverCode = async ({ purpose, to, name, code, expiresIn }) => {
+const deliver = async (mail, fallback) => {
   try {
-    await sendMail({
+    await sendMail(mail);
+    return true;
+  } catch (error) {
+    if (env.isProduction) throw error;
+    logger.warn({ email: mail.to, reason: error?.code || error?.message }, `Couldn't send "${mail.subject}". ${fallback}`);
+    return false;
+  }
+};
+
+/** Email a one-time code. In development it can be typed in by hand from the server log. */
+export const deliverCode = ({ purpose, to, name, code, expiresIn }) =>
+  deliver(
+    {
       to,
       subject: purpose === "verification" ? "Your Smart SAC verification code" : "Your Smart SAC password reset code",
       html: emailTemplate({
@@ -63,14 +74,25 @@ export const deliverCode = async ({ purpose, to, name, code, expiresIn }) => {
         code,
         footnote: `The code expires in ${expiresIn}. If you didn't ask for it, you can ignore this email.`,
       }),
-    });
-    return true;
-  } catch (error) {
-    if (env.isProduction) throw error;
-    logger.warn(
-      { email: to, purpose, reason: error?.code || error?.message },
-      `Couldn't send the ${purpose} email. Development fallback, use this code: ${code}`
-    );
-    return false;
-  }
-};
+    },
+    `Development fallback, use this code: ${code}`
+  );
+
+/** Tell the owner of an account that someone signed up with their email again; the sign-up page doesn't say so */
+export const deliverAccountExists = ({ to, name }) =>
+  deliver(
+    {
+      to,
+      subject: "You already have a Smart SAC account",
+      html: emailTemplate({
+        title: "You already have an account",
+        greeting: name,
+        lines: [
+          "Someone tried to create a Smart SAC account with this email, but it already has one. Nothing was changed.",
+          'If it was you, sign in. If you don\'t remember the password, choose "Forgot password?" on the sign-in page.',
+        ],
+        footnote: "If it wasn't you, you can ignore this email.",
+      }),
+    },
+    "Nothing to do: the account already exists."
+  );

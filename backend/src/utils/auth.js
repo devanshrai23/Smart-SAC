@@ -9,9 +9,12 @@ export const hashPassword = async (password) => {
   return await bcrypt.hash(password, 10);
 };
 
+// Compared when there's no account, so a wrong guess takes as long as it does for a real one
+const NO_PASSWORD = await hashPassword(randomUUID());
+
 export const isPasswordCorrect = async (password, hashedPassword) => {
-  if (!password || !hashedPassword) return false;
-  return await bcrypt.compare(password, hashedPassword);
+  const matches = await bcrypt.compare(password, hashedPassword || NO_PASSWORD);
+  return matches && Boolean(hashedPassword);
 };
 
 // Cryptographically secure 6-digit code for email verification / password reset

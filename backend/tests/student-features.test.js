@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { app, createItem, createStaff, createStudent, prisma, request, resetDatabase, signInStaff, signInStudent } from "./helpers.js";
+import { app, createItem, createStaff, createStudent, nextCode, prisma, request, resetDatabase, settle, unreadCodes, signInStaff, signInStudent } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 import { zonedParts, zonedTimeToDate } from "../src/lib/time.js";
 
@@ -95,8 +95,8 @@ describe("verification emails", () => {
     expect(new Set(answers.map((r) => `${r.status} ${r.body.message}`)).size).toBe(1);
 
     // The pending account's last code went out over a minute ago (it expires in an hour of a 24-hour life)
-    const after = await prisma.user.findUnique({ where: { id: pending.id } });
-    expect(after.emailVerificationToken).not.toBe("111111");
-    expect((await prisma.user.findUnique({ where: { id: confirmed.id } })).emailVerificationToken).toBeNull();
+    await nextCode(pending.email);
+    await settle();
+    expect([confirmed.email, "nobody@iiita.ac.in", pending.email].map(unreadCodes)).toEqual([0, 0, 0]);
   });
 });

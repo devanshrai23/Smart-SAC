@@ -35,8 +35,8 @@ const StudentRegister = () => {
     try {
       const { confirmPassword: _confirm, ...body } = result.data;
       const response = await api.post<{ emailDelivered: boolean }>("/users/register", body);
-      toast.success("Account created", {
-        description: response.emailDelivered ? "Check your email for a 6-digit code." : "Enter the 6-digit code to finish.",
+      toast.success("Almost done", {
+        description: response.emailDelivered ? "Check your email to finish." : "Enter the 6-digit code to finish.",
       });
       navigate(`/verify-email?email=${encodeURIComponent(result.data.email)}${response.emailDelivered ? "" : "&dev=1"}`);
     } catch (error) {

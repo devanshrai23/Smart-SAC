@@ -1,6 +1,8 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { app, cookieValue, createStaff, createStudent, nextCode, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
+import bcrypt from "bcryptjs";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { app, cookieValue, createStaff, createStudent, nextCode, prisma, request, resetDatabase, settle, signInStaff, signInStudent, unreadCodes, PASSWORD } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
+import { hashPassword } from "../src/utils/auth.js";
 
 const registration = {
   fullname: "Riya Sharma",
@@ -11,6 +13,8 @@ const registration = {
   password: "Strong@123",
 };
 
+const hashOfNewPassword = await hashPassword(PASSWORD);
+
 beforeEach(resetDatabase);
 afterAll(disconnectDB);
 
@@ -18,7 +22,6 @@ describe("student sign-up", () => {
   it("creates an unverified account, refuses sign-in until the email is confirmed, then signs in", async () => {
     const created = await request(app).post("/api/v1/users/register").send(registration);
     expect(created.status).toBe(201);
-    expect(created.body.data.user.roll_no).toBe("IIT2023001");
     expect(created.body.data.emailDelivered).toBe(false);
 
     const early = await request(app).post("/api/v1/users/login").send({ email: registration.email, password: registration.password });
@@ -51,10 +54,33 @@ describe("student sign-up", () => {
     expect(res.body.errors.find((e) => e.path === "email").message).toMatch(/@iiita\.ac\.in/);
   });
 
-  it("rejects a duplicate email with 409", async () => {
-    await createStudent({ email: registration.email, roll_no: "IIT2023001" });
-    const res = await request(app).post("/api/v1/users/register").send(registration);
-    expect(res.status).toBe(409);
+  it("answers the same when the email already has an account, and leaves that account alone", async () => {
+    const fresh = await request(app)
+      .post("/api/v1/users/register")
+      .send({ ...registration, email: "iit2023002@iiita.ac.in", roll_no: "IIT2023002", username: "other", phone_number: "9876543211" });
+    const owner = await createStudent({ email: registration.email, roll_no: "IIT2023001" });
+    const again = await request(app).post("/api/v1/users/register").send(registration);
+    expect(again.status).toBe(201);
+    expect(again.body).toEqual(fresh.body);
+
+    await settle();
+    expect(unreadCodes(registration.email)).toBe(0);
+    expect(await prisma.user.findUnique({ where: { email: registration.email } })).toEqual(owner);
+  });
+
+  it("checks a password even when there's no such account, so the time taken doesn't tell", async () => {
+    await createStaff({ password: null });
+    const compare = vi.spyOn(bcrypt, "compare");
+    const attempts = [
+      ["users/login", { email: "nobody@iiita.ac.in", password: "Wrong@123" }],
+      ["admin/login", { email: "nobody@iiita.ac.in", password: "Wrong@123" }],
+      ["admin/login", { email: "desk@iiita.ac.in", password: "Wrong@123" }],
+      ["users/verify-email", { email: "nobody@iiita.ac.in", token: "123456", password: "Wrong@123" }],
+    ];
+    for (const [path, body] of attempts) await request(app).post(`/api/v1/${path}`).send(body);
+    const costs = compare.mock.calls.map(([, hash]) => bcrypt.getRounds(hash));
+    compare.mockRestore();
+    expect(costs).toEqual(attempts.map(() => bcrypt.getRounds(hashOfNewPassword)));
   });
 
   it("refuses an email longer than an address can be", async () => {
@@ -138,9 +164,15 @@ describe("passwords", () => {
 });
 
 describe("staff accounts", () => {
-  it("only lets emails on the staff list register", async () => {
+  it("sends a code only to emails on the staff list, with the same answer for everyone", async () => {
     const outsider = await request(app).post("/api/v1/admin/register").send({ email: "someone@iiita.ac.in" });
-    expect(outsider.status).toBe(403);
+    const listed = await request(app).post("/api/v1/admin/register").send({ email: "desk@iiita.ac.in" });
+    expect([outsider.status, outsider.body]).toEqual([listed.status, listed.body]);
+
+    await nextCode("desk@iiita.ac.in");
+    await settle();
+    expect(unreadCodes("someone@iiita.ac.in")).toBe(0);
+    expect(await prisma.admin.count()).toBe(1);
   });
 
   it("sets the password only with the code emailed to the staff address", async () => {

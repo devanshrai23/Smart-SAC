@@ -7,6 +7,7 @@ import { cookieOptions, hashPassword, isPasswordCorrect, isStaffEmail, ROLES } f
 import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
 import { checkCode, issueCode } from "../services/codes.service.js";
 import { deliverCode } from "../utils/mail.js";
+import { inBackground } from "../lib/background.js";
 import { announceEquipmentChange, listEquipmentForStaff, listOverdueLoans } from "../services/equipment.service.js";
 import { notifyAllStudents } from "../services/notifications.service.js";
 import { DAY } from "../config/policy.js";
@@ -17,26 +18,19 @@ const ok = (res, data, message, status = 200) => res.status(status).json(new Api
 
 /**
  * Step 1 of a staff sign-up, or of a reset for staff who forgot their password: email a code, so only
- * someone who reads that inbox can set the password
+ * someone who reads that inbox can set the password. Same answer for every email, so the staff list stays private.
  */
 export const registerAdmin = async (req, res) => {
   const { email } = req.body;
-  if (!isStaffEmail(email)) {
-    throw new ApiError(403, "This email isn't on the staff list. Ask the SAC office to add it to ADMIN_EMAILS.");
-  }
-
-  // A row without a password is an unclaimed staff email; it holds the code until it's confirmed
-  const admin = await prisma.admin.upsert({ where: { email }, update: {}, create: { email } });
-  // shortcut: a reset reuses the 24-hour sign-up code fields; add reset fields to Admin if staff need a shorter window
-  const code = await issueCode(admin, "verification", "admin");
-  if (code) {
-    try {
-      await deliverCode({ purpose: "verification", to: email, name: admin.name ?? undefined, code, expiresIn: "24 hours" });
-    } catch {
-      throw new ApiError(502, "We couldn't send the code. Try again in a few minutes.");
-    }
-  }
-  return ok(res, {}, "We emailed a 6-digit code to that address.");
+  inBackground("staff code", async () => {
+    if (!isStaffEmail(email)) return;
+    // A row without a password is an unclaimed staff email; it holds the code until it's confirmed
+    const admin = await prisma.admin.upsert({ where: { email }, update: {}, create: { email } });
+    // shortcut: a reset reuses the 24-hour sign-up code fields; add reset fields to Admin if staff need a shorter window
+    const code = await issueCode(admin, "verification", "admin");
+    if (code) await deliverCode({ purpose: "verification", to: email, name: admin.name ?? undefined, code, expiresIn: "24 hours" });
+  });
+  return ok(res, {}, "If that address is on the staff list, a 6-digit code is on its way.");
 };
 
 /** Step 2: the emailed code sets the name and password, and signs out every device on a reset */
@@ -65,7 +59,7 @@ export const loginAdmin = async (req, res) => {
   const { email, password } = req.body;
   const admin = await prisma.admin.findUnique({ where: { email } });
   // Same error for unknown email and wrong password so emails can't be enumerated
-  if (!admin || !(await isPasswordCorrect(password, admin.password))) {
+  if (!(await isPasswordCorrect(password, admin?.password))) {
     throw new ApiError(401, "That email and password don't match.");
   }
   // Checked after the password, so the answer doesn't tell strangers which emails are staff

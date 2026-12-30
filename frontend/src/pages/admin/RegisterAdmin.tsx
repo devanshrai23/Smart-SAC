@@ -27,7 +27,7 @@ const RegisterAdmin = () => {
       if (!codeSent) {
         await api.post("/admin/register", { email: result.data.email });
         setCodeSent(true);
-        toast.success("Code sent", { description: `Check ${result.data.email} for a 6-digit code.` });
+        toast.success("Check your email", { description: `If ${result.data.email} is on the staff list, a 6-digit code is on its way.` });
         return;
       }
       await api.post("/admin/confirm-registration", result.data);

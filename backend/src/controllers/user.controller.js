@@ -2,7 +2,8 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { prisma } from "../db/index.js";
 import { publish } from "../lib/events.js";
-import { deliverCode } from "../utils/mail.js";
+import { deliverAccountExists, deliverCode } from "../utils/mail.js";
+import { inBackground } from "../lib/background.js";
 import { USER_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
 import { cookieOptions, hashPassword, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
 import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
@@ -27,18 +28,20 @@ export const registerUser = async (req, res) => {
   // phone number or roll number replaces it, so nobody can block a classmate by signing up as them.
   const clashes = await prisma.user.findMany({
     where: { OR: [{ username }, { email }, { phone_number }, { roll_no: rollNo }] },
-    select: { id: true, isVerified: true, username: true, email: true, phone_number: true },
+    select: { id: true, isVerified: true, username: true, email: true, phone_number: true, fullname: true },
   });
-  const taken = clashes.find((u) => u.isVerified);
+  const verified = clashes.filter((u) => u.isVerified);
+  // The person has to pick another one of these. Checked the same way whether or not the email has an
+  // account, so the answer can't be used to find out.
+  const taken = verified.some((u) => u.username === username)
+    ? ["username", "username"]
+    : verified.some((u) => u.phone_number === phone_number)
+      ? ["phone_number", "phone number"]
+      : verified.some((u) => u.email !== email)
+        ? ["roll_no", "roll number"]
+        : null;
   if (taken) {
-    const [path, label] =
-      taken.email === email
-        ? ["email", "email"]
-        : taken.username === username
-          ? ["username", "username"]
-          : taken.phone_number === phone_number
-            ? ["phone_number", "phone number"]
-            : ["roll_no", "roll number"];
+    const [path, label] = taken;
     throw new ApiError(409, `An account with that ${label} already exists.`, [{ path, message: `That ${label} is already registered.` }]);
   }
 
@@ -47,6 +50,27 @@ export const registerUser = async (req, res) => {
   }
   const { code, fields: codeFields } = newCode("verification", email);
   const hashedPassword = await hashPassword(password);
+  const answer = (delivered) =>
+    res
+      .status(201)
+      .json(
+        new ApiResponse(
+          201,
+          { emailDelivered: delivered },
+          delivered ? "Check your email to finish signing up." : "Email isn't set up on this server. Look in the backend log."
+        )
+      );
+  const mailFailed = new ApiError(502, "We couldn't send the email. Try again in a few minutes.");
+
+  // Only the inbox learns that it already has an account
+  const [owner] = verified;
+  if (owner) {
+    const delivered = await deliverAccountExists({ to: email, name: owner.fullname }).catch(() => {
+      throw mailFailed;
+    });
+    return answer(delivered);
+  }
+
   const user = await prisma.$transaction(async (tx) => {
     await tx.user.deleteMany({ where: { id: { in: clashes.map((u) => u.id) }, isVerified: false } });
     return tx.user.create({
@@ -67,23 +91,12 @@ export const registerUser = async (req, res) => {
   let delivered;
   try {
     delivered = await deliverCode({ purpose: "verification", to: user.email, name: user.fullname, code, expiresIn: "24 hours" });
-  } catch (error) {
+  } catch {
     // In production an account nobody can verify is useless; undo it so the person can retry
     await prisma.user.delete({ where: { id: user.id } });
-    throw new ApiError(502, "We couldn't send the verification email. Try again in a few minutes.");
+    throw mailFailed;
   }
-
-  return res
-    .status(201)
-    .json(
-      new ApiResponse(
-        201,
-        { user, emailDelivered: delivered },
-        delivered
-          ? "Account created. Check your email for the verification code."
-          : "Account created. Email isn't set up on this server, so the code is in the backend log."
-      )
-    );
+  return answer(delivered);
 };
 
 /**
@@ -107,14 +120,14 @@ export const verifyEmail = async (req, res) => {
 
 export const resendVerificationEmail = async (req, res) => {
   const { email } = req.body;
-  const user = await prisma.user.findUnique({ where: { email } });
-  // Same answer whether or not the account exists, so emails can't be probed
-  const generic = new ApiResponse(200, {}, "If that account exists and isn't confirmed yet, a new code is on its way.");
-  if (!user || user.isVerified) return res.status(200).json(generic);
-
-  const code = await issueCode(user, "verification");
-  if (code) await deliverCode({ purpose: "verification", to: user.email, name: user.fullname, code, expiresIn: "24 hours" });
-  return res.status(200).json(generic);
+  // Same answer in the same time whether or not the account exists, so emails can't be probed
+  inBackground("verification code", async () => {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || user.isVerified) return;
+    const code = await issueCode(user, "verification");
+    if (code) await deliverCode({ purpose: "verification", to: user.email, name: user.fullname, code, expiresIn: "24 hours" });
+  });
+  return res.status(200).json(new ApiResponse(200, {}, "If that account exists and isn't confirmed yet, a new code is on its way."));
 };
 
 export const loginUser = async (req, res) => {
@@ -122,7 +135,7 @@ export const loginUser = async (req, res) => {
   const user = await prisma.user.findFirst({ where: { OR: [{ username: identifier }, { email: identifier }] } });
 
   // One message for unknown account and wrong password so accounts can't be probed
-  if (!user || !(await isPasswordCorrect(password, user.password))) {
+  if (!(await isPasswordCorrect(password, user?.password))) {
     throw new ApiError(401, "That email or username and password don't match.");
   }
   if (!user.isVerified) {
@@ -179,13 +192,12 @@ export const changeCurrentPassword = async (req, res) => {
 
 export const forgotPassword = async (req, res) => {
   const { email } = req.body;
-  const generic = new ApiResponse(200, {}, "If that account exists, a reset code is on its way.");
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) return res.status(200).json(generic);
-
-  const code = await issueCode(user, "reset");
-  if (code) await deliverCode({ purpose: "password reset", to: user.email, name: user.fullname, code, expiresIn: "10 minutes" });
-  return res.status(200).json(generic);
+  inBackground("password reset code", async () => {
+    const user = await prisma.user.findUnique({ where: { email } });
+    const code = user && (await issueCode(user, "reset"));
+    if (code) await deliverCode({ purpose: "password reset", to: user.email, name: user.fullname, code, expiresIn: "10 minutes" });
+  });
+  return res.status(200).json(new ApiResponse(200, {}, "If that account exists, a reset code is on its way."));
 };
 
 // Checking the code here uses up an attempt too, so the check-then-reset flow takes two of them

@@ -155,24 +155,27 @@ describe("email codes", () => {
   it("work again with a fresh code, and the attempt count starts over", async () => {
     const student = await createStudent();
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
+    const code = await nextCode(student.email);
     const first = await prisma.user.findUnique({ where: { id: student.id } });
-    await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: wrongCode(await nextCode(student.email)) });
+    await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: wrongCode(code) });
 
     // Pretend the first code went out two minutes ago, past the resend wait
     await prisma.user.update({ where: { id: student.id }, data: { passwordResetExpires: new Date(first.passwordResetExpires.getTime() - 2 * 60 * 1000) } });
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
-    const second = await prisma.user.findUnique({ where: { id: student.id } });
-    expect(second.passwordResetAttempts).toBe(0);
-    const ok = await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: await nextCode(student.email) });
+    const fresh = await nextCode(student.email);
+    expect((await prisma.user.findUnique({ where: { id: student.id } })).passwordResetAttempts).toBe(0);
+    const ok = await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: fresh });
     expect(ok.status).toBe(200);
   });
 
   it("aren't resent more than once a minute", async () => {
     const student = await createStudent();
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
+    await nextCode(student.email);
     const first = await prisma.user.findUnique({ where: { id: student.id } });
     const again = await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
     expect(again.status).toBe(200);
+    await settle();
     const second = await prisma.user.findUnique({ where: { id: student.id } });
     expect(second.passwordResetToken).toBe(first.passwordResetToken);
     expect(second.passwordResetExpires).toEqual(first.passwordResetExpires);

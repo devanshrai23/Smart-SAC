@@ -71,7 +71,7 @@ const UpdateProfileBody = z
     phone_number: v.phone.optional(),
     achievements: z.array(v.shortText("Achievement", 140)).max(20, "Keep it to 20 achievements").optional(),
     games: z
-      .array(z.object({ game: v.id, rating: z.number().int().min(0, "Ratings go from 0 to 5").max(5, "Ratings go from 0 to 5") }))
+      .array(z.strictObject({ game: v.id, rating: z.number().int().min(0, "Ratings go from 0 to 5").max(5, "Ratings go from 0 to 5") }))
       .max(20)
       .optional(),
   })

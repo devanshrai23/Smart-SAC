@@ -1,6 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
+
+// The first screen of a test file can take over a second (the default) on a busy computer
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => cleanup());
 

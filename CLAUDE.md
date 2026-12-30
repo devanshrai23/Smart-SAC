@@ -6,7 +6,7 @@ Follow these for every new feature. `SECURITY.md` has the roles, the public rout
 
 1. **Routes.** Add routes only through `createRoutes` (`backend/src/lib/route.js`) with `auth: "user"`, `"admin"`, `"any"` or `"public"`. A public route also goes on the list in `backend/tests/routes.test.js` and in `SECURITY.md`, with the reason.
 2. **Ownership.** For each id from a request, check in the service or the query that the row belongs to `req.user.id`. Answer 404 when it doesn't. Never take the user's id, role or roll number from the body.
-3. **Input.** Give each body, query and address a zod schema with a maximum length for text and lists. Put server values after `...req.body`.
+3. **Input.** Give each body, query and address a zod schema with a maximum length for text and lists. Use `z.strictObject` for a group inside a body. Put server values after `...req.body`.
 4. **Output.** `select` only the fields the screen needs. Students never see another student's email, phone number, roll number or loans.
 5. **Limits.** Each signed-in route has the account limit already. Add a `limiter` when the route sends email, checks a password or a code, or is slow. Lists have pages. Numbers go in `backend/src/config/policy.js`.
 6. **Changes.** Use POST or DELETE to change data, never GET. Use a transaction, a condition in the update or a unique index when two requests at once could break a rule.

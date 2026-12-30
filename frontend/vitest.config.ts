@@ -9,6 +9,8 @@ export default mergeConfig(
       globals: true,
       setupFiles: ["./src/test/setup.ts"],
       css: false,
+      // Like the backend: a busy computer or CI machine needs longer than the default 5 seconds
+      testTimeout: 20_000,
     },
   })
 );

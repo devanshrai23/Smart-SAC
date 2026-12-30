@@ -64,6 +64,11 @@ describe("request bodies", () => {
     }
   });
 
+  it("don't take unknown fields inside a list or a group either", () => {
+    const open = (schema) => (schema.type === "object" && schema.additionalProperties !== false) || [...Object.values(schema.properties ?? {}), ...(schema.items ? [schema.items] : [])].some(open);
+    expect(routes.filter((r) => r.requestBody && open(r.requestBody.content["application/json"].schema)).map((r) => r.name)).toEqual([]);
+  });
+
   it("can't book a room or open a ticket as someone else", async () => {
     const victim = await createStudent();
     const room = await prisma.room.create({ data: { name: "Table Tennis Room", capacity: 4 } });

@@ -218,7 +218,7 @@ Defined once in `backend/src/config/policy.js`:
 | Chat | 30 messages a minute per student |
 | Requests per account | 60 changes and 600 reads a minute, 5 tickets an hour, 10 tries at the current password in 15 minutes, 10 live-update streams |
 | Unconfirmed sign-ups | Hold nothing (a newer sign-up with the same email, username, phone or roll number replaces them) and are deleted when their code expires |
-| Retention | History and notifications 90 days; sessions end 10 days after their last refresh |
+| Retention | History and notifications 90 days; sessions end 10 days after their last refresh, and at the latest 12 hours (staff) or 30 days (students) after signing in |
 
 ---
 

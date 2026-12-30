@@ -29,6 +29,12 @@ export const cookieOptions = {
   path: "/",
 };
 
+// Named on both sides of each check, so only tokens this API made for that exact use are accepted
+const ALGORITHM = "HS256";
+const ISSUER = "smart-sac";
+const ACCESS = "smart-sac-access";
+const REFRESH = "smart-sac-refresh";
+
 // `role` is embedded in both tokens so a user token can never pass the admin middleware (and vice versa).
 // `sid` names the Session row; both tokens stop working when it's deleted.
 export const generateAccessToken = (account, role, sessionId) => {
@@ -42,18 +48,25 @@ export const generateAccessToken = (account, role, sessionId) => {
       sid: sessionId,
     },
     env.ACCESS_TOKEN_SECRET,
-    { expiresIn: env.ACCESS_TOKEN_EXPIRY }
+    { expiresIn: env.ACCESS_TOKEN_EXPIRY, algorithm: ALGORITHM, issuer: ISSUER, audience: ACCESS }
   );
 };
+
+export const verifyAccessToken = (token) =>
+  jwt.verify(token, env.ACCESS_TOKEN_SECRET, { algorithms: [ALGORITHM], issuer: ISSUER, audience: ACCESS });
 
 // `jti` makes every refresh token unique, even two issued in the same second
 export const generateRefreshToken = (account, role, sessionId) => {
   return jwt.sign({ _id: account.id, role, sid: sessionId, jti: randomUUID() }, env.REFRESH_TOKEN_SECRET, {
     expiresIn: env.REFRESH_TOKEN_EXPIRY,
+    algorithm: ALGORITHM,
+    issuer: ISSUER,
+    audience: REFRESH,
   });
 };
 
-export const verifyRefreshToken = (token) => jwt.verify(token, env.REFRESH_TOKEN_SECRET);
+export const verifyRefreshToken = (token) =>
+  jwt.verify(token, env.REFRESH_TOKEN_SECRET, { algorithms: [ALGORITHM], issuer: ISSUER, audience: REFRESH });
 
 /** Staff accounts work only while their email is in ADMIN_EMAILS; removing it takes away access */
 export const isStaffEmail = (email) =>

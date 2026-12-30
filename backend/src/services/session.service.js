@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../db/index.js";
 import { closeStreams } from "../lib/events.js";
+import { DAY, HOUR, STAFF_SESSION_HOURS, STUDENT_SESSION_DAYS } from "../config/policy.js";
 import { ApiError } from "../utils/ApiError.js";
 import { generateAccessToken, generateRefreshToken, ROLES, verifyRefreshToken } from "../utils/auth.js";
 
@@ -9,7 +10,11 @@ import { generateAccessToken, generateRefreshToken, ROLES, verifyRefreshToken } 
 // the first one out. Only a hash of the refresh token is stored.
 
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
-const expiryOf = (token) => new Date(jwt.decode(token).exp * 1000);
+/** When the refresh token runs out, or when the session reaches its longest life, whichever is first */
+const expiryOf = (token, role, startedAt) => {
+  const longest = role === ROLES.ADMIN ? STAFF_SESSION_HOURS * HOUR : STUDENT_SESSION_DAYS * DAY;
+  return new Date(Math.min(jwt.decode(token).exp * 1000, startedAt.getTime() + longest));
+};
 const ownerField = (role) => (role === ROLES.ADMIN ? "adminId" : "userId");
 
 const signTokens = (account, role, sessionId) => ({
@@ -21,8 +26,15 @@ const signTokens = (account, role, sessionId) => ({
 export const startSession = async (account, role) => {
   const id = randomUUID();
   const tokens = signTokens(account, role, id);
+  const createdAt = new Date();
   await prisma.session.create({
-    data: { id, [ownerField(role)]: account.id, tokenHash: hashToken(tokens.refreshToken), expiresAt: expiryOf(tokens.refreshToken) },
+    data: {
+      id,
+      [ownerField(role)]: account.id,
+      tokenHash: hashToken(tokens.refreshToken),
+      createdAt,
+      expiresAt: expiryOf(tokens.refreshToken, role, createdAt),
+    },
   });
   return tokens;
 };
@@ -57,7 +69,7 @@ export const rotateSession = async (incoming, role, { canSignIn = () => true } =
   // Conditional on the token presented, so two refreshes racing with the same one can't both win
   const { count } = await prisma.session.updateMany({
     where: { id: session.id, tokenHash: presented },
-    data: { tokenHash: hashToken(tokens.refreshToken), expiresAt: expiryOf(tokens.refreshToken) },
+    data: { tokenHash: hashToken(tokens.refreshToken), expiresAt: expiryOf(tokens.refreshToken, role, session.createdAt) },
   });
   if (count === 0) throw expired;
   return { tokens, account };

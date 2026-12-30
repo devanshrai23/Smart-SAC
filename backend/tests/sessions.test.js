@@ -1,9 +1,10 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import jwt from "jsonwebtoken";
 import { app, cookieValue, createStaff, createStudent, nextCode, prisma, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
-import { runCleanup } from "../src/jobs/index.js";
 import { env } from "../src/config/env.js";
+import { STAFF_SESSION_HOURS, STUDENT_SESSION_DAYS } from "../src/config/policy.js";
+import { runCleanup } from "../src/jobs/index.js";
 
 beforeEach(resetDatabase);
 afterAll(disconnectDB);
@@ -112,5 +113,66 @@ describe("sessions", () => {
     const live = await signInStudent(student);
     expect((await runCleanup()).sessions).toBe(2);
     expect((await me(live)).status).toBe(200);
+  });
+});
+
+describe("how long a session can last", () => {
+  const start = Date.now();
+  afterEach(() => vi.setSystemTime(start));
+  const HOURS = 60 * 60 * 1000;
+
+  /** Keep using the app every few hours, refreshing as the browser does, for `hours`; the last refresh's status */
+  const stayActive = async (path, email, hours, step) => {
+    let res = await request(app).post(`/api/v1/${path}/login`).send({ email, password: PASSWORD });
+    for (let passed = 0; passed < hours && res.status === 200; passed += step) {
+      vi.setSystemTime(Date.now() + step * HOURS);
+      res = await request(app).post(`/api/v1/${path}/refresh-token`).set("Cookie", `refreshToken=${cookieValue(res, "refreshToken")}`);
+    }
+    return res;
+  };
+
+  it(`is ${STAFF_SESSION_HOURS} hours for staff, however active they are`, async () => {
+    const { email } = await createStaff();
+    expect((await stayActive("admin", email, STAFF_SESSION_HOURS - 1, 1)).status).toBe(200);
+    expect((await stayActive("admin", email, STAFF_SESSION_HOURS + 1, 1)).status).toBe(401);
+  });
+
+  it(`is ${STUDENT_SESSION_DAYS} days for students`, async () => {
+    const { email } = await createStudent();
+    expect((await stayActive("users", email, (STUDENT_SESSION_DAYS - 1) * 24, 12)).status).toBe(200);
+    expect((await stayActive("users", email, (STUDENT_SESSION_DAYS + 1) * 24, 12)).status).toBe(401);
+  });
+
+  it("ends for the access token too, when the session row has expired", async () => {
+    const student = await createStudent();
+    const agent = await signInStudent(student);
+    expect((await agent.get("/api/v1/users/current-user")).status).toBe(200);
+    await prisma.session.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await agent.get("/api/v1/users/current-user")).status).toBe(401);
+  });
+});
+
+describe("access tokens", () => {
+  it("work only when this API signed them, for this use, with the one algorithm it uses", async () => {
+    const res = await request(app).post("/api/v1/users/login").send({ email: (await createStudent()).email, password: PASSWORD });
+    const { iss, aud, ...claims } = jwt.decode(cookieValue(res, "accessToken"));
+    const status = async (payload, options, secret = env.ACCESS_TOKEN_SECRET) =>
+      (await request(app).get("/api/v1/users/current-user").set("Cookie", `accessToken=${jwt.sign(payload, secret, options)}`)).status;
+
+    expect([iss, aud]).toEqual([expect.any(String), expect.any(String)]);
+    expect(await status({ ...claims, iss, aud })).toBe(200);
+    expect(await status({ ...claims, iss, aud }, { algorithm: "HS512" })).toBe(401);
+    expect(await status({ ...claims, aud })).toBe(401);
+    expect(await status({ ...claims, iss })).toBe(401);
+    expect(await status({ ...claims, iss: "another-app", aud })).toBe(401);
+    expect(await status({ ...claims, iss, aud }, {}, "another-secret-that-is-long-enough")).toBe(401);
+  });
+
+  it("can't be swapped with refresh tokens, even if both secrets were the same", async () => {
+    const res = await request(app).post("/api/v1/users/login").send({ email: (await createStudent()).email, password: PASSWORD });
+    const [access, refresh] = ["accessToken", "refreshToken"].map((name) => jwt.decode(cookieValue(res, name)));
+    expect(access.aud).not.toBe(refresh.aud);
+    const forged = jwt.sign(access, env.REFRESH_TOKEN_SECRET);
+    expect((await request(app).post("/api/v1/users/refresh-token").set("Cookie", `refreshToken=${forged}`)).status).toBe(401);
   });
 });

@@ -45,6 +45,10 @@ export const TICKETS_PER_HOUR = 5;
 /** Tabs and devices of one account that get live updates; more still work, without them */
 export const MAX_STREAMS_PER_ACCOUNT = 10;
 
+/** The longest anyone stays signed in, however active: a desk PC is shared, a phone usually isn't */
+export const STAFF_SESSION_HOURS = 12;
+export const STUDENT_SESSION_DAYS = 30;
+
 /** Email codes (verification, password reset): wrong guesses allowed per code, and the wait between codes */
 export const MAX_CODE_ATTEMPTS = 5;
 export const CODE_RESEND_SECONDS = 60;

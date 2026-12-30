@@ -1,8 +1,6 @@
-import jwt from "jsonwebtoken";
 import { ApiError } from "../utils/ApiError.js";
 import { prisma } from "../db/index.js";
-import { isStaffEmail, ROLES } from "../utils/auth.js";
-import { env } from "../config/env.js";
+import { isStaffEmail, ROLES, verifyAccessToken } from "../utils/auth.js";
 
 export const USER_PUBLIC_FIELDS = {
   id: true,
@@ -26,7 +24,7 @@ const decodeAccessToken = (req) => {
   const token = readToken(req);
   if (!token) throw new ApiError(401, "Sign in to continue.");
   try {
-    return jwt.verify(token, env.ACCESS_TOKEN_SECRET);
+    return verifyAccessToken(token);
   } catch (error) {
     throw new ApiError(401, error?.name === "TokenExpiredError" ? "Your session expired." : "Invalid access token.");
   }
@@ -40,8 +38,9 @@ const loadAccount = async (decoded) => {
   if (!decoded.sid) throw new ApiError(401, "Your session expired.");
   const session = await prisma.session.findUnique({
     where: { id: decoded.sid },
-    select: { user: { select: USER_PUBLIC_FIELDS }, admin: { select: ADMIN_PUBLIC_FIELDS } },
+    select: { expiresAt: true, user: { select: USER_PUBLIC_FIELDS }, admin: { select: ADMIN_PUBLIC_FIELDS } },
   });
+  if (session?.expiresAt <= new Date()) throw new ApiError(401, "Your session expired.");
   const account = decoded.role === ROLES.ADMIN ? session?.admin : session?.user;
   if (!account) throw new ApiError(401, "Your session ended. Sign in again.");
   if (decoded.role === ROLES.ADMIN && !isStaffEmail(account.email)) {

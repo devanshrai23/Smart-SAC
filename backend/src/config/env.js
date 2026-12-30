@@ -38,15 +38,23 @@ const schema = z.object({
 });
 
 const MIN_SECRET_LENGTH = 32;
+// Values from this repository's examples, demo stack and tests: anyone can sign tokens with them
+const PUBLISHED_SECRET = /change.?me|local-demo|^test-/i;
 
 const parsed = schema
   .superRefine((cfg, ctx) => {
-    // Short secrets make tokens guessable: refuse them in production, warn about them elsewhere
+    // Short or published secrets make tokens forgeable: refuse them in production, warn about short ones elsewhere
     if (cfg.NODE_ENV !== "production") return;
     for (const key of ["ACCESS_TOKEN_SECRET", "REFRESH_TOKEN_SECRET"]) {
       if (cfg[key].length < MIN_SECRET_LENGTH) {
         ctx.addIssue({ code: "custom", path: [key], message: `must be at least ${MIN_SECRET_LENGTH} characters in production` });
       }
+      if (PUBLISHED_SECRET.test(cfg[key])) {
+        ctx.addIssue({ code: "custom", path: [key], message: "is an example value. Generate one with: openssl rand -hex 32" });
+      }
+    }
+    if (cfg.ACCESS_TOKEN_SECRET === cfg.REFRESH_TOKEN_SECRET) {
+      ctx.addIssue({ code: "custom", path: ["REFRESH_TOKEN_SECRET"], message: "must differ from ACCESS_TOKEN_SECRET" });
     }
   })
   .safeParse(process.env);

@@ -37,7 +37,7 @@ Developed as a DBMS group project.
 | Layer | Choices |
 |---|---|
 | Frontend | React 18, TypeScript (strict), Vite, Tailwind CSS, shadcn/ui on Radix, TanStack Query, Zod, Recharts |
-| Backend | Node.js 20, Express 5, Prisma 7 with PostgreSQL 16, Zod validation, OpenAPI docs (Swagger UI), pino logs, node-cron |
+| Backend | Node.js 24, Express 5, Prisma 7 with PostgreSQL 16, Zod validation, OpenAPI docs (Swagger UI), pino logs, node-cron |
 | Live updates | Server-Sent Events (`GET /api/v1/events`) |
 | Auth | httpOnly JWT cookies; one session per device with rotating, hashed refresh tokens; separate student and staff roles |
 | Quality | Vitest + Supertest (backend, against a real database), Vitest + Testing Library (frontend), ESLint, GitHub Actions |
@@ -48,7 +48,7 @@ Developed as a DBMS group project.
 ## Run it locally
 
 ### Prerequisites
-- Node.js 20 or newer
+- Node.js 22 or newer (24 is what CI and the Docker images use)
 - Docker Desktop (for PostgreSQL), or your own PostgreSQL 16
 
 ### 1. Database
@@ -100,15 +100,20 @@ Staff aren't created through sign-up. Add the email to `ADMIN_EMAILS` in `backen
 ## Run the whole stack in Docker
 
 ```bash
+cp .env.example .env                         # then fill in the three secrets; it won't start without them
 SEED_DEMO=true docker compose up --build     # http://localhost:8080, with demo data
 ```
-This builds the API and web app and runs the migrations in its own database volume (it never touches the development database above). `SEED_DEMO=true` adds the demo data and sign-ins listed above; leave it out anywhere other people can reach, because the demo staff password is public. nginx serves the app and proxies `/api`, including the live-updates stream. Set real secrets in a `.env` file next to `docker-compose.yml` for anything beyond a local demo.
+This builds the API and web app and runs the migrations in its own database volume (it never touches the development database above). `SEED_DEMO=true` adds the demo data and sign-ins listed above; leave it out anywhere other people can reach, because the demo staff password is public. nginx serves the app and proxies `/api`, including the live-updates stream. Three things to know:
+
+- Sign-in cookies need HTTPS or `http://localhost`. Safari also refuses them on `http://localhost`: set `COOKIE_SECURE=false` in `.env` to try the stack in Safari on your own computer, and nowhere else.
+- The database password is set when the volume is created. A volume from before `POSTGRES_PASSWORD` existed still has the old one: run `docker compose exec postgres psql -U smartsac -d smart_sac -c "ALTER USER smartsac PASSWORD 'the one in .env'"` once.
+- nginx listens on port 8080 inside its container and runs without root.
 
 ---
 
 ## Configuration
 
-Backend settings are validated at startup (`backend/src/config/env.js`); the server refuses to start with a missing or, in production, short secret. See `backend/.env.example` for every option.
+Backend settings are validated at startup (`backend/src/config/env.js`); the server refuses to start with a missing secret or, in production, a short one or one of the example values from this repository. See `backend/.env.example` for every option.
 
 | Variable | Purpose |
 |---|---|

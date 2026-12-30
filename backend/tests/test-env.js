@@ -12,7 +12,7 @@ export const testEnv = {
   ADMIN_EMAILS: "desk@iiita.ac.in",
   APP_TIMEZONE: "Asia/Kolkata",
   CORS_ORIGIN: "http://localhost:5173",
-  // No SMTP in tests: codes fall back to the (silent) log and are read from the database
+  // No SMTP in tests: codes fall back to the log, where helpers.js reads them
   SMTP_HOST: "",
   EMAIL_USER: "",
   EMAIL_PASS: "",

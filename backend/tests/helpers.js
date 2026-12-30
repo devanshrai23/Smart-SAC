@@ -8,6 +8,7 @@ import { hashPassword } from "../src/utils/auth.js";
 export const PASSWORD = "Test@1234";
 
 const TABLES = [
+  "EmailCodeCount",
   "Session",
   "Notification",
   "TicketEvent",
@@ -40,6 +41,12 @@ export const nextCode = (email) =>
     if (i < 0) throw new Error(`no code was emailed to ${email}`);
     return codesSent.splice(i, 1)[0].code;
   });
+
+/** How many codes went to `email` that the test hasn't read */
+export const unreadCodes = (email) => codesSent.filter((c) => c.email === email).length;
+
+/** Codes are emailed in the background, so give one that shouldn't exist time to turn up */
+export const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 export const resetDatabase = async () => {
   codesSent.length = 0;

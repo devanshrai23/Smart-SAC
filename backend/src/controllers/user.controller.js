@@ -4,13 +4,13 @@ import { prisma } from "../db/index.js";
 import { publish } from "../lib/events.js";
 import { deliverCode } from "../utils/mail.js";
 import { USER_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
-import { cookieOptions, generateOtp, hashPassword, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
+import { cookieOptions, hashPassword, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
 import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
 import { getStanding } from "../services/standing.service.js";
 import { listEquipmentForStudent } from "../services/equipment.service.js";
 import { countOpenTicketsForUser } from "../services/tickets.service.js";
 import { listUpcomingBookingsForUser } from "../services/rooms.service.js";
-import { checkCode, CODE_FIELDS, issueCode } from "../services/codes.service.js";
+import { checkCode, countCode, issueCode, newCode } from "../services/codes.service.js";
 
 const publicUser = (id) => prisma.user.findUnique({ where: { id }, select: USER_PUBLIC_FIELDS });
 
@@ -42,7 +42,10 @@ export const registerUser = async (req, res) => {
     throw new ApiError(409, `An account with that ${label} already exists.`, [{ path, message: `That ${label} is already registered.` }]);
   }
 
-  const code = generateOtp();
+  if (!(await countCode(email))) {
+    throw new ApiError(429, "This email got too many codes today. Use the newest one, or try again tomorrow.");
+  }
+  const { code, fields: codeFields } = newCode("verification", email);
   const hashedPassword = await hashPassword(password);
   const user = await prisma.$transaction(async (tx) => {
     await tx.user.deleteMany({ where: { id: { in: clashes.map((u) => u.id) }, isVerified: false } });
@@ -54,8 +57,7 @@ export const registerUser = async (req, res) => {
         roll_no: rollNo,
         phone_number,
         password: hashedPassword,
-        emailVerificationToken: code,
-        emailVerificationExpires: new Date(Date.now() + CODE_FIELDS.verification.ttl),
+        ...codeFields,
         isVerified: false,
       },
       select: USER_PUBLIC_FIELDS,

@@ -82,6 +82,7 @@ model User {
   id                        String    @id @default(cuid())
   username                  String    @unique
   achievements              String[]
+  // Codes are stored as a keyed hash (codes.service.js)
   emailVerificationToken    String?
   emailVerificationExpires  DateTime?
   // Wrong guesses at the current code; the code is cancelled at MAX_CODE_ATTEMPTS
@@ -134,6 +135,13 @@ model Session {
   @@index([userId])
   @@index([adminId])
   @@index([expiresAt])
+}
+
+// Codes emailed to one inbox in the last day (MAX_CODES_PER_DAY). By email, so replacing a pending sign-up keeps the count.
+model EmailCodeCount {
+  email String   @id
+  sent  Int
+  since DateTime
 }
 
 model UserGameRating {

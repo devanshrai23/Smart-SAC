@@ -149,12 +149,13 @@ export const runReminders = async (now = new Date()) => ({
  * NOTIFICATION_RETENTION_DAYS; each announcement adds one per student) and sign-ups never confirmed
  */
 export const runCleanup = async (now = new Date()) => {
-  const [announcements, history, unconfirmed, sessions, notifications] = await Promise.all([
+  const [announcements, history, unconfirmed, sessions, notifications, codeCounts] = await Promise.all([
     prisma.announcement.deleteMany({ where: { expireAt: { lte: now } } }),
     prisma.equipmentHistory.deleteMany({ where: { expireAt: { lte: now } } }),
     prisma.user.deleteMany({ where: { isVerified: false, emailVerificationExpires: { lte: now } } }),
     prisma.session.deleteMany({ where: { expiresAt: { lte: now } } }),
     prisma.notification.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - NOTIFICATION_RETENTION_DAYS * DAY) } } }),
+    prisma.emailCodeCount.deleteMany({ where: { since: { lte: new Date(now.getTime() - DAY) } } }),
   ]);
   if (announcements.count > 0) publish("announcement.changed", {}, { everyone: true });
   return {
@@ -163,6 +164,7 @@ export const runCleanup = async (now = new Date()) => {
     unconfirmedAccounts: unconfirmed.count,
     sessions: sessions.count,
     notifications: notifications.count,
+    codeCounts: codeCounts.count,
   };
 };
 

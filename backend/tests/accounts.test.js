@@ -1,8 +1,8 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { app, createItem, createStaff, createStudent, nextCode, PASSWORD, prisma, request, resetDatabase, signInStaff, signInStudent } from "./helpers.js";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { app, createItem, createStaff, createStudent, nextCode, PASSWORD, prisma, request, resetDatabase, settle, signInStaff, signInStudent, unreadCodes } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 import { runCleanup } from "../src/jobs/index.js";
-import { MAX_CODE_ATTEMPTS } from "../src/config/policy.js";
+import { MAX_CODE_ATTEMPTS, MAX_CODES_PER_DAY } from "../src/config/policy.js";
 
 beforeEach(resetDatabase);
 afterAll(disconnectDB);
@@ -176,6 +176,76 @@ describe("email codes", () => {
     const second = await prisma.user.findUnique({ where: { id: student.id } });
     expect(second.passwordResetToken).toBe(first.passwordResetToken);
     expect(second.passwordResetExpires).toEqual(first.passwordResetExpires);
+  });
+
+  it("go out once when many requests arrive at the same moment", async () => {
+    const student = await createStudent();
+    await Promise.all(Array.from({ length: 15 }, () => request(app).post("/api/v1/users/forgot-password").send({ email: student.email })));
+    await nextCode(student.email);
+    await settle();
+    expect(unreadCodes(student.email)).toBe(0);
+  });
+
+  it("are stored only as a hash", async () => {
+    const student = await createStudent();
+    await register();
+    await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
+    await request(app).post("/api/v1/admin/register").send({ email: "desk@iiita.ac.in" });
+    await Promise.all([registration.email, student.email, "desk@iiita.ac.in"].map(nextCode));
+
+    const [pending, reset, staff] = await Promise.all([
+      prisma.user.findUnique({ where: { email: registration.email } }),
+      prisma.user.findUnique({ where: { id: student.id } }),
+      prisma.admin.findUnique({ where: { email: "desk@iiita.ac.in" } }),
+    ]);
+    for (const stored of [pending.emailVerificationToken, reset.passwordResetToken, staff.emailVerificationToken]) {
+      expect(stored).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+});
+
+describe(`the daily limit of ${MAX_CODES_PER_DAY} codes to one inbox`, () => {
+  const start = Date.now();
+  const later = (ms) => vi.setSystemTime(Date.now() + ms);
+  afterEach(() => vi.setSystemTime(start));
+
+  it("stops new reset codes, keeps the last one working, and starts over a day later", async () => {
+    const { email } = await createStudent();
+    const forgot = () => request(app).post("/api/v1/users/forgot-password").send({ email });
+    let last;
+    for (let i = 0; i < MAX_CODES_PER_DAY; i += 1) {
+      await forgot();
+      last = await nextCode(email);
+      later(61_000);
+    }
+    // Same answer as always, but nothing is sent
+    expect((await forgot()).status).toBe(200);
+    await settle();
+    expect(unreadCodes(email)).toBe(0);
+    expect((await request(app).post("/api/v1/users/verify-reset-token").send({ email, token: last })).status).toBe(200);
+
+    later(24 * 60 * 60 * 1000);
+    await forgot();
+    await nextCode(email);
+  });
+
+  it("isn't reset by signing up again, even when another sign-up removed the pending account", async () => {
+    // Each new sign-up is a new code with new guesses. A second address with the same phone number
+    // replaces the pending account, and would take a count kept on the account with it.
+    const other = { email: "iit2023999@iiita.ac.in", roll_no: "IIT2023999", username: "other" };
+    for (let i = 0; i < MAX_CODES_PER_DAY; i += 1) {
+      expect((await register()).status).toBe(201);
+      if (i < 3) expect((await register(other)).status).toBe(201);
+    }
+    expect((await register()).status).toBe(429);
+  });
+
+  it("is forgotten by the cleanup job after a day", async () => {
+    await register();
+    expect(await prisma.emailCodeCount.count()).toBe(1);
+    later(25 * 60 * 60 * 1000);
+    await runCleanup();
+    expect(await prisma.emailCodeCount.count()).toBe(0);
   });
 });
 

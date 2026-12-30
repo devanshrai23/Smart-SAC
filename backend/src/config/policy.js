@@ -38,6 +38,8 @@ export const MESSAGES_PER_MINUTE = 30;
 /** Email codes (verification, password reset): wrong guesses allowed per code, and the wait between codes */
 export const MAX_CODE_ATTEMPTS = 5;
 export const CODE_RESEND_SECONDS = 60;
+/** Codes one inbox gets in a day, for sign-up and resets together: at most 50 guesses a day at 900,000 codes */
+export const MAX_CODES_PER_DAY = 10;
 
 export const MINUTE = 60 * 1000;
 export const HOUR = 60 * MINUTE;

@@ -28,6 +28,12 @@ describe("production settings", () => {
     expect(run.message).not.toContain(secret);
   });
 
+  it.each(["DATABASE_URL", "ACCESS_TOKEN_SECRET", "REFRESH_TOKEN_SECRET"])("stop the server when %s is missing", (name) => {
+    const run = start({ [name]: undefined });
+    expect(run.code).toBe(1);
+    expect(run.message).toContain(name);
+  });
+
   it("refuse one secret used for both kinds of token", () => {
     const secret = randomBytes(32).toString("hex");
     expect(start({ ACCESS_TOKEN_SECRET: secret, REFRESH_TOKEN_SECRET: secret }).code).toBe(1);

@@ -42,4 +42,9 @@ describe("cross-site requests", () => {
     const res = await request(app).post("/api/v1/users/login").type("form").send("email=nobody@iiita.ac.in&password=x");
     expect(res.status).toBe(400);
   });
+
+  it("doesn't take files: nothing in the API stores one", async () => {
+    const res = await request(app).post("/api/v1/users/login").field("email", "nobody@iiita.ac.in").attach("password", Buffer.from("<script>"), "x.html");
+    expect(res.status).toBe(400);
+  });
 });

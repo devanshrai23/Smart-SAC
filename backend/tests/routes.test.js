@@ -3,6 +3,7 @@ import { app, createStaff, createStudent, prisma, request, resetDatabase, signIn
 import { openApiDocument } from "../src/app.js";
 import { disconnectDB } from "../src/db/index.js";
 import { createRoutes } from "../src/lib/route.js";
+import { WRITES_PER_MINUTE } from "../src/config/policy.js";
 
 // Everything a visitor can call without signing in. Adding to this list is a decision: say why in SECURITY.md.
 const PUBLIC = [
@@ -71,5 +72,50 @@ describe("request bodies", () => {
     const ticket = await student.post("/api/v1/users/create-ticket").send({ equipmentId: "x", heading: "a", content: "b", user: { id: victim.id } });
     expect([booking.status, ticket.status]).toEqual([400, 400]);
     expect(await prisma.roomBooking.count()).toBe(0);
+  });
+});
+
+describe("invalid input", () => {
+  const agentFor = async (path) => (path.startsWith("/api/v1/admin") ? staff : signInStudent(await createStudent()));
+
+  it("in a body is refused by every route: a list, an operator object in each field, or nothing", async () => {
+    for (const { name, method, path, requestBody } of routes) {
+      if (!requestBody) continue;
+      const fields = Object.keys(requestBody.content["application/json"].schema.properties);
+      const agent = await agentFor(path);
+      for (const body of [[], Object.fromEntries(fields.map((field) => [field, { $ne: null }]))]) {
+        expect([name, (await agent[method](path).send(body)).status]).toEqual([name, 400]);
+      }
+    }
+  });
+
+  it("in the address is refused by every route: an id that's too long, or a setting given twice", async () => {
+    for (const { name, method, path, parameters = [] } of routes) {
+      const agent = await agentFor(path);
+      if (parameters.some((p) => p.in === "path")) {
+        expect([name, (await agent[method](path.replace(/x$/, "x".repeat(65)))).status]).toEqual([name, 400]);
+      }
+      for (const { name: setting } of parameters.filter((p) => p.in === "query")) {
+        expect([name, setting, (await agent[method](`${path}?${setting}=1&${setting}=2`)).status]).toEqual([name, setting, 400]);
+      }
+    }
+  });
+});
+
+// Last in this file, because it uses up what the staff account may do in a minute
+describe("too many requests", () => {
+  it("are refused by every route that changes something, once an account used up its writes", async () => {
+    const busy = await signInStudent(await createStudent());
+    await Promise.all(Array.from({ length: WRITES_PER_MINUTE }, () => busy.post("/api/v1/users/cancel-reservation").send({})));
+    await Promise.all(Array.from({ length: WRITES_PER_MINUTE }, () => staff.post("/api/v1/admin/return-equipment").send({})));
+    for (const { name, method, path } of routes.filter((r) => isProtected(r) && r.method !== "get")) {
+      const agent = path.startsWith("/api/v1/admin") ? staff : busy;
+      expect([name, (await agent[method](path).send({})).status]).toEqual([name, 429]);
+    }
+  });
+
+  it("are refused by every public route that takes a password, a code or an email", () => {
+    const unlimited = routes.filter((r) => !isProtected(r) && r.requestBody && !r.responses[429]);
+    expect(unlimited.map((r) => r.name)).toEqual([]);
   });
 });

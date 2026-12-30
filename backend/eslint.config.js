@@ -22,4 +22,13 @@ export default [
     files: ["src/seed.js", "src/config/env.js"],
     rules: { "no-console": "off" },
   },
+  {
+    files: ["src/**/*.js"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: "MemberExpression[property.name=/RawUnsafe$/]", message: "Open to SQL injection. Use $queryRaw or $executeRaw with ${} values." },
+      ],
+    },
+  },
 ];

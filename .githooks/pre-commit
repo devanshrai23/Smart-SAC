@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stops a commit that has a password, key or token in it. Turn it on once per clone:
+#   git config core.hooksPath .githooks
+if ! command -v gitleaks > /dev/null; then
+  echo "This project scans each commit for secrets. Install gitleaks first: https://github.com/gitleaks/gitleaks#installing" >&2
+  exit 1
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner --verbose

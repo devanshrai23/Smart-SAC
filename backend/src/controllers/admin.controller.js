@@ -317,7 +317,7 @@ export const search = async (req, res) => {
   const [equipment, students, rooms, tickets] = await Promise.all([
     prisma.equipment.findMany({ where: { name: contains }, take: 6, orderBy: { name: "asc" }, select: { id: true, name: true, status: true } }),
     prisma.user.findMany({
-      where: { OR: [{ fullname: contains }, { roll_no: contains }, { email: contains }] },
+      where: { isVerified: true, OR: [{ fullname: contains }, { roll_no: contains }, { email: contains }] },
       take: 6,
       orderBy: { fullname: "asc" },
       select: { id: true, fullname: true, roll_no: true, email: true },

@@ -342,7 +342,7 @@ export const sendMessage = async (req, res) => {
   const senderId = req.user.id;
   if (receiverId === senderId) throw new ApiError(400, "You can't message yourself.");
 
-  const receiver = await prisma.user.findUnique({ where: { id: receiverId }, select: { id: true } });
+  const receiver = await prisma.user.findUnique({ where: { id: receiverId, isVerified: true }, select: { id: true } });
   if (!receiver) throw new ApiError(404, "That student doesn't exist.");
 
   const message = await prisma.message.create({ data: { senderId, receiverId, content, status: "sent" } });

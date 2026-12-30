@@ -17,10 +17,11 @@ import {
 
 const historyExpiry = (now) => new Date(now.getTime() + HISTORY_RETENTION_DAYS * DAY);
 
-// Roll numbers are unique and stored upper-case; rollNo arrives upper-cased from validation
+// Roll numbers are unique and stored upper-case; rollNo arrives upper-cased from validation.
+// An unconfirmed sign-up proves nothing about who someone is, so to the desk it's no account at all.
 const findUserByRoll = (db, rollNo) =>
   db.user.findUnique({
-    where: { roll_no: rollNo },
+    where: { roll_no: rollNo, isVerified: true },
     select: { id: true, fullname: true, roll_no: true, phone_number: true },
   });
 
@@ -328,7 +329,7 @@ export const cancelReservation = async ({ equipmentId, userId }) => {
 export const getStudentSummary = async (rollNo, now = new Date()) => {
   const [user, standing, activeLoans, recentLoans] = await Promise.all([
     prisma.user.findUnique({
-      where: { roll_no: rollNo },
+      where: { roll_no: rollNo, isVerified: true },
       select: { id: true, fullname: true, email: true, phone_number: true, roll_no: true },
     }),
     getStanding(rollNo, now),

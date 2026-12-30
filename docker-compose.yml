@@ -46,6 +46,8 @@ services:
       EMAIL_USER: ${EMAIL_USER:-}
       EMAIL_PASS: ${EMAIL_PASS:-}
       SPORTS_HEAD_EMAIL: ${SPORTS_HEAD_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Demo data, including a staff login whose password is in the README. Opt in for a local demo only:

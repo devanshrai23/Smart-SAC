@@ -89,7 +89,7 @@ export const deliverAccountExists = ({ to, name }) =>
         greeting: name,
         lines: [
           "Someone tried to create a Smart SAC account with this email, but it already has one. Nothing was changed.",
-          'If it was you, sign in. If you don\'t remember the password, choose "Forgot password?" on the sign-in page.',
+          'If it was you, sign in. If you don\'t remember the password, choose "Forgot password?" on the sign-in page. To use Google, sign in first and connect it on your profile.',
         ],
         footnote: "If it wasn't you, you can ignore this email.",
       }),

@@ -30,6 +30,10 @@ const schema = z.object({
   EMAIL_PASS: z.string().optional(),
   SPORTS_HEAD_EMAIL: z.string().optional(),
 
+  // Optional: "Continue with Google" for students (README, Google sign-in)
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+
   // The SAC's local time zone: room slots, opening hours and busy-time charts use it
   APP_TIMEZONE: z.string().default("Asia/Kolkata"),
 

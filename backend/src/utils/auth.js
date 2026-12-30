@@ -2,7 +2,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import { randomInt, randomUUID } from "crypto";
 import { env } from "../config/env.js";
-import { PASSWORD_HASH_COST } from "../config/policy.js";
+import { GOOGLE_SIGN_IN_MINUTES, GOOGLE_SIGN_UP_MINUTES, PASSWORD_HASH_COST } from "../config/policy.js";
 
 export const ROLES = { USER: "user", ADMIN: "admin" };
 
@@ -42,6 +42,8 @@ const ALGORITHM = "HS256";
 const ISSUER = "smart-sac";
 const ACCESS = "smart-sac-access";
 const REFRESH = "smart-sac-refresh";
+const GOOGLE = "smart-sac-google";
+const GOOGLE_SIGN_UP = "smart-sac-google-sign-up";
 
 // `role` is embedded in both tokens so a user token can never pass the admin middleware (and vice versa).
 // `sid` names the Session row; both tokens stop working when it's deleted.
@@ -75,6 +77,20 @@ export const generateRefreshToken = (account, role, sessionId) => {
 
 export const verifyRefreshToken = (token) =>
   jwt.verify(token, env.REFRESH_TOKEN_SECRET, { algorithms: [ALGORITHM], issuer: ISSUER, audience: REFRESH });
+
+/** What must come back from Google, and for whom. The browser keeps it while the person is there. */
+export const generateGoogleToken = (expected) =>
+  jwt.sign(expected, env.ACCESS_TOKEN_SECRET, { expiresIn: `${GOOGLE_SIGN_IN_MINUTES}m`, algorithm: ALGORITHM, issuer: ISSUER, audience: GOOGLE });
+
+export const verifyGoogleToken = (token) =>
+  jwt.verify(token, env.ACCESS_TOKEN_SECRET, { algorithms: [ALGORITHM], issuer: ISSUER, audience: GOOGLE });
+
+/** The Google account that just signed in here and has no Smart SAC account yet. The browser keeps it for the sign-up. */
+export const generateGoogleSignUpToken = (googleId) =>
+  jwt.sign({ googleId }, env.ACCESS_TOKEN_SECRET, { expiresIn: `${GOOGLE_SIGN_UP_MINUTES}m`, algorithm: ALGORITHM, issuer: ISSUER, audience: GOOGLE_SIGN_UP });
+
+export const verifyGoogleSignUpToken = (token) =>
+  jwt.verify(token, env.ACCESS_TOKEN_SECRET, { algorithms: [ALGORITHM], issuer: ISSUER, audience: GOOGLE_SIGN_UP }).googleId;
 
 /** Staff accounts work only while their email is in ADMIN_EMAILS; removing it takes away access */
 export const isStaffEmail = (email) =>

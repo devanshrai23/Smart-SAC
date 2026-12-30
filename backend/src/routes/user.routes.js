@@ -1,6 +1,6 @@
 import { z } from "../lib/zod.js";
 import { createRoutes } from "../lib/route.js";
-import { accountLimiter, authLimiter } from "../middlewares/rateLimit.middleware.js";
+import { accountLimiter, addressLimiter, authLimiter } from "../middlewares/rateLimit.middleware.js";
 import * as v from "../validation/common.js";
 import * as user from "../controllers/user.controller.js";
 import * as features from "../controllers/features.controller.js";
@@ -13,22 +13,27 @@ const { get, post } = routes;
 const passwordLimiter = accountLimiter({ windowMs: 15 * MINUTE, max: 10 });
 const messageLimiter = accountLimiter({ windowMs: MINUTE, max: MESSAGES_PER_MINUTE });
 const ticketLimiter = accountLimiter({ windowMs: HOUR, max: TICKETS_PER_HOUR });
+// Each try asks Google, and a success sends an email
+const googleLimiter = accountLimiter({ windowMs: 15 * MINUTE, max: 10 });
 const exportLimiter = accountLimiter({ windowMs: HOUR, max: EXPORTS_PER_HOUR });
 
 // ---------------------------------------------------------------- schemas
 
+const newStudent = {
+  fullname: v.shortText("Full name", 80),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, "Usernames are at least 3 characters")
+    .max(30, "Usernames are at most 30 characters")
+    .regex(/^[a-z0-9_.]+$/, "Use only letters, numbers, dots and underscores"),
+  phone_number: v.phone,
+};
 const RegisterBody = z
   .object({
-    fullname: v.shortText("Full name", 80),
-    username: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .min(3, "Usernames are at least 3 characters")
-      .max(30, "Usernames are at most 30 characters")
-      .regex(/^[a-z0-9_.]+$/, "Use only letters, numbers, dots and underscores"),
+    ...newStudent,
     email: v.iiitaEmail,
-    phone_number: v.phone,
     roll_no: v.rollNo,
     password: v.password,
   })
@@ -59,6 +64,11 @@ const ChangePasswordBody = z.object({
 });
 
 const DeleteAccountBody = z.object({ password: z.string().min(1, "Enter your password") });
+
+const GoogleConnectBody = z.object({ password: z.string().min(1, "Enter your password") });
+// What Google adds to the web app's address when the person comes back
+const GoogleAnswerBody = z.object({ code: z.string().min(1).max(2048), state: z.string().min(1).max(64) });
+const GoogleRegisterBody = z.object({ ...newStudent, email: v.studentEmail });
 
 const ResetPasswordBody = z
   .object({ email: v.email, token: v.otp, newPassword: v.password, confirmPassword: z.string() })
@@ -144,6 +154,14 @@ post("/change-password", { summary: "Change the signed-in student's password", a
 post("/forgot-password", { summary: "Email a password reset code", auth: "public", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.forgotPassword);
 post("/verify-reset-token", { summary: "Check a password reset code before choosing a new password", auth: "public", limiter: authLimiter, body: EmailCodeBody, tags: ["Auth"] }, user.verifyResetToken);
 post("/reset-password", { summary: "Set a new password with a reset code", auth: "public", limiter: authLimiter, body: ResetPasswordBody, tags: ["Auth"] }, user.resetPassword);
+
+post("/start-google-login", { summary: "The Google address to send the browser to, for signing in", auth: "public", limiter: addressLimiter, tags: ["Auth"] }, user.startGoogleLogin);
+post("/google-login", { summary: "Sign in with the Google account a student connected; sets the session cookies", auth: "public", limiter: addressLimiter, body: GoogleAnswerBody, tags: ["Auth"] }, user.loginWithGoogle);
+post("/google-register", { summary: "Sign up with the Google account that just signed in here; emails a code to the college address", auth: "public", limiter: authLimiter, body: GoogleRegisterBody, tags: ["Auth"] }, user.registerWithGoogle);
+post("/google-verify-email", { summary: "Finish a sign-up with Google using the emailed code; sets the session cookies", auth: "public", limiter: authLimiter, body: EmailCodeBody, tags: ["Auth"] }, user.verifyGoogleSignUp);
+post("/start-google-connect", { summary: "The Google address to send the browser to, for connecting an account (needs the password)", auth: "user", limiter: passwordLimiter, body: GoogleConnectBody, tags: ["Auth"] }, user.startGoogleConnect);
+post("/connect-google", { summary: "Connect the Google account that just signed in to the student", auth: "user", limiter: googleLimiter, body: GoogleAnswerBody, tags: ["Auth"] }, user.connectGoogle);
+post("/disconnect-google", { summary: "Stop the connected Google account from signing in", auth: "user", tags: ["Auth"] }, user.disconnectGoogle);
 
 get("/current-user", { summary: "The signed-in student with their loans, standing, hold and room bookings", auth: "user" }, user.getCurrentUser);
 post("/update-account-details", { summary: "Update profile fields and game ratings", auth: "user", body: UpdateProfileBody }, user.updateAccountDetails);

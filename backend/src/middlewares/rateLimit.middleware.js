@@ -47,6 +47,9 @@ const addressOf = (req) => {
 /** The account being tried, written the way validation will read it */
 const typedEmail = (req) => String(req.body?.email ?? "").trim().toLowerCase();
 
+/** Room for a campus behind one address, but not for a machine that keeps trying */
+export const createAddressLimiter = () => rateLimit({ windowMs: 15 * MINUTE, max: 300, keyBy: (req) => `${req.routeId} ${addressOf(req)}` });
+
 /**
  * Login / code / password-reset limits. Counted per address *and* email, because campus Wi-Fi puts
  * many students behind one address. A looser cap per address stops one machine trying many accounts,
@@ -54,7 +57,7 @@ const typedEmail = (req) => String(req.body?.email ?? "").trim().toLowerCase();
  * req.routeId, not the path: /Login and /login/ reach the same route.
  */
 export const createAuthLimiters = () => [
-  rateLimit({ windowMs: 15 * MINUTE, max: 300, keyBy: (req) => `${req.routeId} ${addressOf(req)}` }),
+  createAddressLimiter(),
   rateLimit({ windowMs: 15 * MINUTE, max: 10, keyBy: (req) => `${req.routeId} ${addressOf(req)} ${typedEmail(req)}` }),
   rateLimit({ windowMs: 15 * MINUTE, max: 100, keyBy: (req) => `${req.routeId} ${typedEmail(req)}` }),
 ];
@@ -68,4 +71,7 @@ const writeLimiter = accountLimiter({ windowMs: MINUTE, max: WRITES_PER_MINUTE }
 export const defaultLimiter = (method) => (method === "get" ? readLimiter : writeLimiter);
 
 // Tests sign in many times from one address; limiting them would only test the limiter
-export const authLimiter = env.isTest ? (req, res, next) => next() : createAuthLimiters();
+const unlimited = (req, res, next) => next();
+export const authLimiter = env.isTest ? unlimited : createAuthLimiters();
+/** For sign-in routes with no email to count, such as Google's */
+export const addressLimiter = env.isTest ? unlimited : createAddressLimiter();

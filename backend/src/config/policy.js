@@ -68,6 +68,12 @@ export const CODE_RESEND_SECONDS = 60;
 /** Codes one inbox gets in a day, for sign-up and resets together: at most 50 guesses a day at 900,000 codes */
 export const MAX_CODES_PER_DAY = 10;
 
+/** How long someone can take at Google, and how long the API waits for Google's answer */
+export const GOOGLE_SIGN_IN_MINUTES = 10;
+/** How long a sign-up with Google can take, with the wait for the emailed code */
+export const GOOGLE_SIGN_UP_MINUTES = 60;
+export const GOOGLE_TIMEOUT_MS = 10_000;
+
 export const MINUTE = 60 * 1000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;

@@ -40,6 +40,11 @@ export const rollNoFromEmail = (email) => {
   return /^[a-z]{3}\d{7}$/i.test(local) ? local.toUpperCase() : null;
 };
 
+/** The roll number can't be changed later and loans follow it, so it must come from the student's own email */
+export const studentEmail = iiitaEmail.refine((value) => rollNoFromEmail(value) !== null, {
+  message: "Use your student email, your roll number @iiita.ac.in",
+});
+
 export const otp = z
   .string()
   .trim()

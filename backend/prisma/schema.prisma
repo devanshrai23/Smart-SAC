@@ -52,6 +52,7 @@ enum NotificationType {
   announcement
   room_booking_soon
   room_booking_cancelled
+  google_connected
 }
 
 model Admin {
@@ -94,7 +95,10 @@ model User {
   fullname                  String
   // Upper-case, set at sign-up and not editable: loans and borrowing blocks are kept by roll number
   roll_no                   String    @unique
-  password                  String
+  // Null for students who signed up with Google and never set one
+  password                  String?
+  // The connected Google account (its `sub`), which can sign in without the password
+  googleId                  String?   @unique
   passwordResetToken        String?
   passwordResetExpires      DateTime?
   passwordResetAttempts     Int       @default(0)

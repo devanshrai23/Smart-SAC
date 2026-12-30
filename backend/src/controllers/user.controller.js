@@ -1,18 +1,31 @@
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
-import { EXPORT_MAX_ROWS } from "../config/policy.js";
+import { env } from "../config/env.js";
+import { EXPORT_MAX_ROWS, GOOGLE_SIGN_IN_MINUTES, GOOGLE_SIGN_UP_MINUTES, MINUTE } from "../config/policy.js";
 import { prisma } from "../db/index.js";
 import { publish } from "../lib/events.js";
 import { deliverAccountExists, deliverCode } from "../utils/mail.js";
 import { inBackground } from "../lib/background.js";
 import { USER_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
-import { cookieOptions, hashPassword, isOldHash, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
+import {
+  cookieOptions,
+  generateGoogleSignUpToken,
+  hashPassword,
+  isOldHash,
+  isPasswordCorrect,
+  normalizeRollNo,
+  ROLES,
+  verifyGoogleSignUpToken,
+} from "../utils/auth.js";
 import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
 import { getStanding } from "../services/standing.service.js";
 import { listEquipmentForStudent } from "../services/equipment.service.js";
 import { countOpenTicketsForUser } from "../services/tickets.service.js";
 import { listUpcomingBookingsForUser } from "../services/rooms.service.js";
 import { checkCode, countCode, issueCode, newCode } from "../services/codes.service.js";
+import { finishGoogle, startGoogle } from "../services/google.service.js";
+import { notify } from "../services/notifications.service.js";
+import { rollNoFromEmail } from "../validation/common.js";
 
 const publicUser = (id) => prisma.user.findUnique({ where: { id }, select: USER_PUBLIC_FIELDS });
 
@@ -21,17 +34,21 @@ const unreadMessageWhere = (userId) => ({ receiverId: userId, status: { in: ["se
 
 // ---------------------------------------------------------------- account
 
-export const registerUser = async (req, res) => {
-  const { fullname, email, username, roll_no, password, phone_number } = req.body;
-  const rollNo = normalizeRollNo(roll_no);
+export const registerUser = (req, res) => signUp(req, res, { password: req.body.password });
+
+/** Sign up with a password, or with the Google account `googleId` */
+const signUp = async (req, res, { password, googleId }) => {
+  const { fullname, email, username, phone_number } = req.body;
+  const rollNo = rollNoFromEmail(email);
 
   // A sign-up that hasn't been confirmed holds nothing: a newer sign-up with the same email, username,
   // phone number or roll number replaces it, so nobody can block a classmate by signing up as them.
   const clashes = await prisma.user.findMany({
-    where: { OR: [{ username }, { email }, { phone_number }, { roll_no: rollNo }] },
-    select: { id: true, isVerified: true, username: true, email: true, phone_number: true, fullname: true },
+    where: { OR: [{ username }, { email }, { phone_number }, { roll_no: rollNo }, ...(googleId ? [{ googleId }] : [])] },
+    select: { id: true, isVerified: true, username: true, email: true, phone_number: true, fullname: true, googleId: true },
   });
   const verified = clashes.filter((u) => u.isVerified);
+  if (googleId && verified.some((u) => u.googleId === googleId)) throw new ApiError(409, GOOGLE_TAKEN);
   // The person has to pick another one of these. Checked the same way whether or not the email has an
   // account, so the answer can't be used to find out.
   const taken = verified.some((u) => u.username === username)
@@ -50,7 +67,7 @@ export const registerUser = async (req, res) => {
     throw new ApiError(429, "This email got too many codes today. Use the newest one, or try again tomorrow.");
   }
   const { code, fields: codeFields } = newCode("verification", email);
-  const hashedPassword = await hashPassword(password);
+  const credentials = googleId ? { googleId } : { password: await hashPassword(password) };
   const answer = (delivered) =>
     res
       .status(201)
@@ -81,7 +98,7 @@ export const registerUser = async (req, res) => {
         username,
         roll_no: rollNo,
         phone_number,
-        password: hashedPassword,
+        ...credentials,
         ...codeFields,
         isVerified: false,
       },
@@ -100,6 +117,8 @@ export const registerUser = async (req, res) => {
   return answer(delivered);
 };
 
+const CONFIRMED = { isVerified: true, emailVerificationToken: null, emailVerificationExpires: null, emailVerificationAttempts: 0 };
+
 /**
  * Anyone can sign up with someone else's email. The code proves who reads the inbox and the password proves
  * it's the person who signed up, so the inbox's owner can't confirm an account whose password a stranger chose.
@@ -112,10 +131,7 @@ export const verifyEmail = async (req, res) => {
     throw new ApiError(400, "That code or password is wrong, or the code has expired. Ask for a new code, or sign up again.");
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { isVerified: true, emailVerificationToken: null, emailVerificationExpires: null, emailVerificationAttempts: 0 },
-  });
+  await prisma.user.update({ where: { id: userId }, data: CONFIRMED });
   return res.status(200).json(new ApiResponse(200, await publicUser(userId), "Email confirmed. You can sign in now."));
 };
 
@@ -151,12 +167,101 @@ export const loginUser = async (req, res) => {
     // Only if it's still the same one: a password change may have come first
     await prisma.user.updateMany({ where: { id: user.id, password: user.password }, data: { password: await hashPassword(password) } });
   }
+  return signIn(res, user);
+};
+
+const signIn = async (res, user) => {
   const { accessToken, refreshToken } = await startSession(user, ROLES.USER);
   return res
     .status(200)
     .cookie("accessToken", accessToken, cookieOptions)
     .cookie("refreshToken", refreshToken, cookieOptions)
     .json(new ApiResponse(200, { user: await publicUser(user.id) }, "Signed in"));
+};
+
+const GOOGLE_COOKIE = "googleSignIn";
+const GOOGLE_SIGN_UP_COOKIE = "googleSignUp";
+const GOOGLE_TAKEN = "That Google account is already connected to another Smart SAC account.";
+
+const sendToGoogle = (req, res, userId) => {
+  // Browsers name the web app's address in each POST, and requireTrustedOrigin checked it
+  const { url, token } = startGoogle(req.get("origin") ?? env.corsOrigins[0], userId);
+  return res
+    .status(200)
+    .cookie(GOOGLE_COOKIE, token, { ...cookieOptions, maxAge: GOOGLE_SIGN_IN_MINUTES * MINUTE })
+    .json(new ApiResponse(200, { url }, "Continue at Google."));
+};
+
+export const startGoogleLogin = (req, res) => sendToGoogle(req, res);
+
+/** Only for a Google account that belongs to a confirmed student. Any other one can sign up: Google doesn't know who studies here. */
+export const loginWithGoogle = async (req, res) => {
+  const googleId = await finishGoogle(req.cookies?.[GOOGLE_COOKIE], req.body);
+  res.clearCookie(GOOGLE_COOKIE, cookieOptions);
+  const user = await prisma.user.findUnique({ where: { googleId, isVerified: true } });
+  if (!user) {
+    res.cookie(GOOGLE_SIGN_UP_COOKIE, generateGoogleSignUpToken(googleId), { ...cookieOptions, maxAge: GOOGLE_SIGN_UP_MINUTES * MINUTE });
+    throw new ApiError(404, "This Google account has no Smart SAC account yet.", [{ code: "GOOGLE_NOT_CONNECTED" }]);
+  }
+  return signIn(res, user);
+};
+
+/** The Google account that signed in in this browser and is now signing up */
+const googleIdToSignUp = (req) => {
+  try {
+    return verifyGoogleSignUpToken(req.cookies?.[GOOGLE_SIGN_UP_COOKIE]);
+  } catch {
+    throw new ApiError(400, "This sign-up took too long. Choose Continue with Google again.");
+  }
+};
+
+export const registerWithGoogle = (req, res) => signUp(req, res, { googleId: googleIdToSignUp(req) });
+
+/** The code proves who reads the inbox, and the cookie that it's the person who signed up, like the password in verifyEmail */
+export const verifyGoogleSignUp = async (req, res) => {
+  const googleId = googleIdToSignUp(req);
+  const userId = await checkCode("verification", req.body.email, req.body.token);
+  const { count } = userId ? await prisma.user.updateMany({ where: { id: userId, googleId, isVerified: false }, data: CONFIRMED }) : { count: 0 };
+  if (count === 0) throw new ApiError(400, "That code is wrong or has expired. Ask for a new one.");
+  res.clearCookie(GOOGLE_SIGN_UP_COOKIE, cookieOptions);
+  return signIn(res, await prisma.user.findUnique({ where: { id: userId } }));
+};
+
+/** Needs the password, so a borrowed session can't add its own way back in */
+export const startGoogleConnect = async (req, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { password: true } });
+  if (!(await isPasswordCorrect(req.body.password, user.password))) {
+    throw new ApiError(400, "Your password is wrong.", [{ path: "password", message: "Your password is wrong." }]);
+  }
+  return sendToGoogle(req, res, req.user.id);
+};
+
+export const connectGoogle = async (req, res) => {
+  const googleId = await finishGoogle(req.cookies?.[GOOGLE_COOKIE], req.body, req.user.id);
+  res.clearCookie(GOOGLE_COOKIE, cookieOptions);
+  try {
+    await prisma.$transaction([
+      // A sign-up that wasn't confirmed holds nothing
+      prisma.user.deleteMany({ where: { googleId, isVerified: false } }),
+      prisma.user.update({ where: { id: req.user.id }, data: { googleId } }),
+    ]);
+  } catch (error) {
+    if (error.code !== "P2002") throw error;
+    throw new ApiError(409, GOOGLE_TAKEN);
+  }
+  await notify(req.user.id, {
+    type: "google_connected",
+    title: "Google account connected",
+    body: "A Google account can now sign in as you. If this wasn't you, disconnect it on your profile and change your password.",
+    link: "/student/profile",
+    email: true,
+  });
+  return res.status(200).json(new ApiResponse(200, {}, "Google account connected"));
+};
+
+export const disconnectGoogle = async (req, res) => {
+  await prisma.user.update({ where: { id: req.user.id }, data: { googleId: null } });
+  return res.status(200).json(new ApiResponse(200, {}, "Google account disconnected"));
 };
 
 export const logoutUser = async (req, res) => {
@@ -223,6 +328,8 @@ export const resetPassword = async (req, res) => {
     where: { id: userId },
     data: {
       password: await hashPassword(newPassword),
+      // Whoever knew the old password could have connected their own Google account
+      googleId: null,
       passwordResetToken: null,
       passwordResetExpires: null,
       passwordResetAttempts: 0,
@@ -266,6 +373,7 @@ export const exportMyData = async (req, res) => {
     where: { id: me },
     select: {
       ...USER_PUBLIC_FIELDS,
+      googleId: true,
       games: { select: { rating: true, game: { select: { name: true } } } },
       blocksMade: { select: { blocked: { select: { fullname: true } } } },
     },
@@ -321,9 +429,9 @@ export const exportMyData = async (req, res) => {
 /** The signed-in student, plus what they have out and their borrowing standing */
 export const getCurrentUser = async (req, res) => {
   const now = new Date();
-  const userDetails = await prisma.user.findUnique({
+  const { googleId, password, ...userDetails } = await prisma.user.findUnique({
     where: { id: req.user.id },
-    select: { ...USER_PUBLIC_FIELDS, games: { include: { game: true } } },
+    select: { ...USER_PUBLIC_FIELDS, googleId: true, password: true, games: { include: { game: true } } },
   });
   const rollNo = normalizeRollNo(userDetails.roll_no);
 
@@ -346,6 +454,8 @@ export const getCurrentUser = async (req, res) => {
       200,
       {
         userDetails,
+        googleConnected: Boolean(googleId),
+        hasPassword: Boolean(password),
         loans: loans.map((l) => ({ ...l, overdue: l.dueAt < now })),
         standing,
         reservation,

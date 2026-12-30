@@ -53,7 +53,14 @@ export const createRoutes = ({ prefix, tag }) => {
     (method) =>
     (path, spec, ...handlers) => {
       const { summary, description, auth, body, query, params, limiter, tags } = spec;
-      const chain = [];
+      // The route as defined here, for limits and logs: the path in the URL can be written in many ways
+      const routeId = `${method} ${prefix}${path}`;
+      const chain = [
+        (req, res, next) => {
+          req.routeId = routeId;
+          next();
+        },
+      ];
       // Auth first, so a limiter on a signed-in route can count per account (req.user)
       if (auth) chain.push(AUTH[auth]);
       if (limiter) chain.push(limiter);

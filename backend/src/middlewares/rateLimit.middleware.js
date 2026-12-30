@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { isIPv6 } from "net";
 import { ApiError } from "../utils/ApiError.js";
 import { env } from "../config/env.js";
@@ -16,7 +17,8 @@ export const rateLimit = ({ windowMs, max, keyBy }) => {
   }, windowMs).unref();
 
   return (req, res, next) => {
-    const key = keyBy(req);
+    // Hashed, so a visitor can't fill the memory with long made-up emails
+    const key = createHash("sha256").update(keyBy(req)).digest("base64");
     const now = Date.now();
     const entry = hits.get(key);
 

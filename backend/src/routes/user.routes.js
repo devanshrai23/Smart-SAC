@@ -47,7 +47,7 @@ const VerifyEmailBody = EmailCodeBody.extend({ password: z.string().min(1, "Ente
 
 const LoginBody = z.object({
   // Either the account email or the username
-  email: z.string().trim().toLowerCase().min(1, "Enter your email or username"),
+  email: z.string().trim().toLowerCase().min(1, "Enter your email or username").max(254, "That email is too long"),
   password: z.string().min(1, "Enter your password"),
 });
 

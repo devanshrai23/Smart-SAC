@@ -4,7 +4,7 @@ import { z } from "../lib/zod.js";
 
 export const id = z.string().trim().min(1, "An id is required").max(64, "That id is too long");
 
-export const email = z.string().trim().toLowerCase().email("Enter a valid email address");
+export const email = z.string().trim().toLowerCase().max(254, "That email is too long").email("Enter a valid email address");
 
 export const iiitaEmail = email.refine((value) => value.endsWith("@iiita.ac.in"), {
   message: "Use your @iiita.ac.in email address",

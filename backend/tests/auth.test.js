@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { app, cookieValue, createStaff, createStudent, nextCode, prisma, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
+import { app, cookieValue, createStaff, createStudent, nextCode, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 
 const registration = {

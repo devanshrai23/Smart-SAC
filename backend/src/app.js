@@ -7,6 +7,7 @@ import { env } from "./config/env.js";
 import { loggedPath, logger } from "./lib/logger.js";
 import { prisma } from "./db/index.js";
 import { buildOpenApiDocument } from "./lib/openapi.js";
+import { ApiError } from "./utils/ApiError.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
 import { requireTrustedOrigin } from "./middlewares/origin.middleware.js";
 import userRouter from "./routes/user.routes.js";
@@ -22,6 +23,12 @@ const whoAndWhat = (req, res) => {
     ip: [401, 403, 429].includes(res.statusCode) ? req.ip : undefined,
     ids: changedByStaff ? Object.fromEntries(Object.entries({ ...req.body, ...req.params }).filter(([key]) => /id$/i.test(key))) : undefined,
   };
+};
+
+/** Refuses text with a null character while the JSON is parsed */
+const withoutNull = (key, value) => {
+  if (typeof value === "string" && value.includes("\0")) throw new SyntaxError("null character");
+  return value;
 };
 
 const app = express();
@@ -43,10 +50,33 @@ app.use(
     },
   })
 );
+
+// API documentation, generated from the same Zod schemas that validate requests. Development only: in
+// production it would hand a stranger the list of staff routes. Before the headers, which block its scripts.
+const openApiDocument = buildOpenApiDocument();
+if (!env.isProduction) {
+  app.get("/api/openapi.json", (req, res) => res.json(openApiDocument));
+  app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument, { customSiteTitle: "Smart SAC API" }));
+}
+
+app.use((req, res, next) => {
+  res.set({
+    // Answers are data: nothing in them may run, load or be framed, and no browser or proxy may keep a copy
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    ...(env.isProduction && { "Strict-Transport-Security": "max-age=31536000" }),
+  });
+  // PostgreSQL text can't hold a null character
+  if (/%00/.test(req.url)) throw new ApiError(400, "The address has a character that isn't allowed.");
+  next();
+});
 app.use(cors({ origin: env.corsOrigins, credentials: true }));
 // JSON bodies only: an HTML form on another site can post url-encoded bodies without a CORS preflight.
 // The largest valid body (200 notification ids) is about 13 kB.
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "32kb", reviver: withoutNull }));
 app.use(cookieParser());
 app.use("/api", requireTrustedOrigin);
 
@@ -62,11 +92,6 @@ app.get("/api/health", async (req, res) => {
 app.use("/api/v1/users", userRouter);
 app.use("/api/v1/admin", adminRouter);
 app.use("/api/v1", eventsRouter);
-
-// API documentation, generated from the same Zod schemas that validate requests
-const openApiDocument = buildOpenApiDocument();
-app.get("/api/openapi.json", (req, res) => res.json(openApiDocument));
-app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument, { customSiteTitle: "Smart SAC API" }));
 
 app.use("/api", notFoundHandler);
 app.use(errorHandler);

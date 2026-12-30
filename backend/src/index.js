@@ -30,7 +30,7 @@ process.on("unhandledRejection", (reason) => logger.error({ err: reason }, "unha
 connectDB()
   .then(() => {
     server = app.listen(env.PORT, () => {
-      logger.info({ port: env.PORT, env: env.NODE_ENV }, `API listening on http://localhost:${env.PORT} (docs at /api/docs)`);
+      logger.info({ port: env.PORT, env: env.NODE_ENV }, `API listening on http://localhost:${env.PORT}${env.isProduction ? "" : " (docs at /api/docs)"}`);
       startJobs();
     });
   })

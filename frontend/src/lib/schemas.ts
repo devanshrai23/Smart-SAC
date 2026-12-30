@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { isApiError } from "@/lib/api";
 
+// Zod otherwise tries to compile code at run time, which the page's content policy blocks
+z.config({ jitless: true });
+
 // Form rules, mirroring backend/src/validation/common.js so people see the same message before
 // and after submitting. The server stays the authority: its field errors are shown the same way.
 

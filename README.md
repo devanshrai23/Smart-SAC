@@ -170,6 +170,8 @@ docker exec smart-sac-postgres psql -U smartsac -d postgres -c "CREATE DATABASE 
 ## API
 
 Every route is validated with Zod, and the same schemas generate the OpenAPI document:
+Both are served only outside production:
+
 - Swagger UI: `http://localhost:8000/api/docs`
 - OpenAPI JSON: `http://localhost:8000/api/openapi.json`
 - Health check: `http://localhost:8000/api/health`
@@ -227,4 +229,5 @@ Defined once in `backend/src/config/policy.js`:
 - **Sessions.** Every sign-in is a row in `Session`; only a SHA-256 hash of its refresh token is stored. Each refresh replaces the token, and replaying an old one ends the session. Access tokens name their session, so signing out, a password change (other devices) or reset (all devices), or removal from `ADMIN_EMAILS` takes effect at once. The web app refreshes under a Web Lock so two tabs never send the same token.
 - **Cross-site requests.** Production cookies are `SameSite=None` (the app and API can be on different sites), so the API accepts only JSON bodies and refuses changes whose `Origin` isn't in `CORS_ORIGIN` or the API's own host.
 - **Put the API on the app's site.** Safari (every iPhone) blocks cookies from other sites, so with the app on one domain (for example `*.vercel.app`) and the API on another, Safari users are signed out after every request. Serve both from one site, for example `sac.example.org` and `api.sac.example.org`, and set `COOKIE_SAMESITE=lax`. The Docker stack already does this through nginx.
+- **What the page may load.** The build writes a content policy into `index.html` (`vite.config.ts`): only the app's own files run, and it can talk only to `VITE_API_BASE_URL` and Sentry. Adding a script, font or service from another site needs a change there. The fonts are served by the app itself.
 - **Codes and sign-in.** Rate limits per address on sign-in, sign-up and code endpoints, plus the per-code attempt limit above (counted before comparing, so parallel guesses are capped). Sign-in and code responses don't reveal which emails have accounts.

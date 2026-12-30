@@ -20,13 +20,49 @@ const siteUrl = (): Plugin => {
   };
 };
 
+/**
+ * What the built page may do: run and load its own files, and talk to the API and, if set, Sentry. Injected
+ * script can't run, or send anything elsewhere. Styles may be inline because Radix, Sonner and Recharts set them.
+ * Built here because only the build knows the API's address. The dev server needs inline scripts, so not there.
+ */
+const contentPolicy = (): Plugin => {
+  let connect: string[] = [];
+  return {
+    name: "smart-sac-content-policy",
+    apply: "build",
+    configResolved({ env }) {
+      connect = [env.VITE_API_BASE_URL || "http://localhost:8000", env.VITE_SENTRY_DSN]
+        .filter((url) => /^https?:/.test(url ?? ""))
+        .map((url) => new URL(url).origin);
+    },
+    transformIndexHtml: () => [
+      {
+        tag: "meta",
+        injectTo: "head-prepend",
+        attrs: {
+          "http-equiv": "Content-Security-Policy",
+          content: [
+            "default-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data:",
+            ["connect-src 'self'", ...connect].join(" "),
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'self'",
+          ].join("; "),
+        },
+      },
+    ],
+  };
+};
+
 // https://vitejs.dev/config/
 export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
   },
-  plugins: [react(), siteUrl()],
+  plugins: [react(), siteUrl(), contentPolicy()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

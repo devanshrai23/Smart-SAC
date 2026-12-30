@@ -18,6 +18,11 @@ const fromPrismaError = (err) => {
   return null;
 };
 
+const UNREADABLE = {
+  "entity.parse.failed": "The request body isn't valid JSON.",
+  "entity.too.large": "The request is too large.",
+};
+
 // Express recognises error handlers by their four arguments, so `next` stays in the signature
 export const errorHandler = (err, req, res, next) => {
   if (res.headersSent) {
@@ -25,11 +30,10 @@ export const errorHandler = (err, req, res, next) => {
     return res.end();
   }
 
-  if (err?.type === "entity.parse.failed") {
-    return res.status(400).json({ success: false, message: "The request body isn't valid JSON." });
-  }
-  if (err?.type === "entity.too.large") {
-    return res.status(413).json({ success: false, message: "The request is too large." });
+  // Express couldn't read the request: a broken address, body, character set or compression
+  if (!(err instanceof ApiError) && err?.status >= 400 && err.status < 500) {
+    const message = UNREADABLE[err.type] ?? "The server couldn't read this request.";
+    return res.status(err.status).json({ success: false, message });
   }
 
   const known = err instanceof ApiError ? err : fromPrismaError(err);

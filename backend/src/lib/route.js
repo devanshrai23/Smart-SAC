@@ -6,6 +6,9 @@ import { defaultLimiter } from "../middlewares/rateLimit.middleware.js";
 
 const AUTH = { user: requireUser, admin: requireAdmin, any: requireAccount };
 
+// Plenty for any form; a body with thousands of mistakes shouldn't get thousands of answers
+const MAX_ERRORS = 20;
+
 const toOpenApiPath = (path) => path.replace(/:(\w+)/g, "{$1}");
 
 /**
@@ -30,7 +33,7 @@ export const validateRequest =
     const parsedQuery = parse(query, req.query, "query");
     const parsedBody = parse(body, req.body, "body");
 
-    if (errors.length > 0) throw new ApiError(400, errors[0].message, errors);
+    if (errors.length > 0) throw new ApiError(400, errors[0].message, errors.slice(0, MAX_ERRORS));
 
     req.params = parsedParams;
     // Express 5 exposes req.query as a getter; shadow it with the parsed copy

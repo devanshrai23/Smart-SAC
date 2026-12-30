@@ -100,3 +100,18 @@ describe("verification emails", () => {
     expect([confirmed.email, "nobody@iiita.ac.in", pending.email].map(unreadCodes)).toEqual([0, 0, 0]);
   });
 });
+
+describe("oversized input", () => {
+  it("gets a short answer, however many mistakes it has", async () => {
+    const agent = await signInStudent(await createStudent());
+    const res = await agent.post("/api/v1/users/update-account-details").send({ achievements: Array(9000).fill("") });
+    expect(res.status).toBe(400);
+    expect(res.body.errors.length).toBeLessThanOrEqual(20);
+    expect(res.text.length).toBeLessThan(5000);
+  });
+
+  it("is refused before it's read when it's larger than any form sends", async () => {
+    const res = await request(app).post("/api/v1/users/login").send({ email: "a@iiita.ac.in", password: "x".repeat(70_000) });
+    expect(res.status).toBe(413);
+  });
+});

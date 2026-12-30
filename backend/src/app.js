@@ -32,8 +32,9 @@ app.use(
   })
 );
 app.use(cors({ origin: env.corsOrigins, credentials: true }));
-// JSON bodies only: an HTML form on another site can post url-encoded bodies without a CORS preflight
-app.use(express.json({ limit: "100kb" }));
+// JSON bodies only: an HTML form on another site can post url-encoded bodies without a CORS preflight.
+// The largest valid body (200 notification ids) is about 13 kB.
+app.use(express.json({ limit: "32kb" }));
 app.use(cookieParser());
 app.use("/api", requireTrustedOrigin);
 

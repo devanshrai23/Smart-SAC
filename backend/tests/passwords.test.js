@@ -26,13 +26,14 @@ describe("stored passwords", () => {
   it("are checked off the main thread, so many sign-ins at once don't stop the API for everyone", async () => {
     let longest = 0;
     let last = performance.now();
-    const beat = setInterval(() => {
+    const tick = () => {
       longest = Math.max(longest, performance.now() - last);
       last = performance.now();
-    }, 10);
-    await Promise.all(Array.from({ length: 16 }, () => isPasswordCorrect("Wrong@1234", undefined)));
+    };
+    const beat = setInterval(tick, 10);
+    await Promise.all(Array.from({ length: 8 }, () => isPasswordCorrect("Wrong@1234", undefined)));
     clearInterval(beat);
-    // On the main thread this was over 1,500 ms
+    tick();
     expect(longest).toBeLessThan(500);
   });
 

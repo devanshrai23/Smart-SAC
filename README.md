@@ -17,7 +17,7 @@ Developed as a DBMS group project.
 - **Rooms.** Book the music room, drama room and others in whole-hour slots, up to two hours at a time and a week ahead.
 - **Busy times.** How many items are out at each hour of a typical day, calculated from real checkouts, per game.
 - **Tickets.** Report broken equipment or ask for new equipment, then follow a timeline of status changes and replies from the desk.
-- **Chat and Find players.** Message other students, see an unread badge on every page and read receipts, and find people by the games they play.
+- **Chat and Find players.** Message other students, see an unread badge on every page and read receipts, and find people by the games they play. Block someone to stop messages both ways.
 - **Notifications.** In-app notifications for holds, due times, ticket replies, room changes and announcements. Due times also go out by email.
 - **Download my data.** From the Profile page: account, loans, bookings, tickets, messages and notifications in one JSON file.
 - **Delete my account.** From the Profile page, with the password. Messages, tickets, bookings and notifications go with it; loans stay under the roll number, and nothing may be out at the time.
@@ -95,6 +95,8 @@ Staff aren't created through sign-up. Add the email to `ADMIN_EMAILS` in `backen
 
 ### Updating an existing database
 `npm run db:deploy` applies new migrations. After the October 2026 ones everyone signs in again once (sessions became per-device), and the migration stops if two accounts share a roll number: decide which account owns it and fix the other first.
+
+After the December 2026 ones everyone signs in again once, and codes that were already emailed stop working. The first hourly cleanup then deletes chat, closed tickets and past room bookings older than a year and returned loans older than two: take a backup first, and change the numbers in `src/config/policy.js` if you want to keep them longer.
 
 ---
 

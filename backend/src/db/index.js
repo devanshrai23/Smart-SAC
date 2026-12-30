@@ -8,7 +8,8 @@ const { Pool } = pkg;
 
 const pool = new Pool({ connectionString: env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+// Prisma's full error text repeats the query's values, and errors go to the log and to Sentry
+const prisma = new PrismaClient({ adapter, errorFormat: env.isProduction ? "minimal" : "colorless" });
 
 const connectDB = async () => {
   await prisma.$connect();

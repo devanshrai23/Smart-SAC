@@ -4,7 +4,7 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env.js";
-import { logger } from "./lib/logger.js";
+import { loggedPath, logger } from "./lib/logger.js";
 import { prisma } from "./db/index.js";
 import { buildOpenApiDocument } from "./lib/openapi.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
@@ -12,6 +12,17 @@ import { requireTrustedOrigin } from "./middlewares/origin.middleware.js";
 import userRouter from "./routes/user.routes.js";
 import adminRouter from "./routes/admin.routes.js";
 import eventsRouter from "./routes/events.routes.js";
+
+/** Added to each request's log line: who made it, from where when it was refused, and what staff changed */
+const whoAndWhat = (req, res) => {
+  if (!res.headersSent) return {};
+  const changedByStaff = req.account?.kind === "admin" && req.method !== "GET" && res.statusCode < 400;
+  return {
+    account: req.account && `${req.account.kind} ${req.account.id}`,
+    ip: [401, 403, 429].includes(res.statusCode) ? req.ip : undefined,
+    ids: changedByStaff ? Object.fromEntries(Object.entries({ ...req.body, ...req.params }).filter(([key]) => /id$/i.test(key))) : undefined,
+  };
+};
 
 const app = express();
 
@@ -24,9 +35,10 @@ app.use(
     logger,
     // The events stream stays open for hours and the health check runs every few seconds
     autoLogging: { ignore: (req) => req.url === "/api/v1/events" || req.url === "/api/health" },
+    customProps: whoAndWhat,
     customLogLevel: (req, res, err) => (err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info"),
     serializers: {
-      req: (req) => ({ method: req.method, url: req.url }),
+      req: (req) => ({ method: req.method, path: loggedPath(req.url) }),
       res: (res) => ({ statusCode: res.statusCode }),
     },
   })

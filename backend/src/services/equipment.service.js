@@ -153,6 +153,7 @@ export const lendEquipment = async ({ equipmentId, rollNo, durationMinutes, admi
         issuedAt: now,
         dueAt,
         fromReservation: Boolean(hold),
+        overrodeBlock: standing.blocked,
         issuedById: adminId,
       },
     });

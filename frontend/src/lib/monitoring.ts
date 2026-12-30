@@ -16,6 +16,9 @@ export const initMonitoring = async () => {
     environment: import.meta.env.MODE,
     sendDefaultPii: false,
     tracesSampleRate: 0,
+    // Clicks, page addresses and API calls can name a student or hold an email or a search
+    maxBreadcrumbs: 0,
+    beforeSend: (event) => ({ ...event, request: { url: window.location.origin + window.location.pathname } }),
   });
   // Errors that happened while the SDK was loading
   for (const { error, context } of pending.splice(0)) sentry.captureException(error, context ? { extra: context } : undefined);

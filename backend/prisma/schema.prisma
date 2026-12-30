@@ -310,6 +310,8 @@ model Loan {
   dueAt             DateTime
   returnedAt        DateTime?
   fromReservation   Boolean    @default(false)
+  // Staff (issuedBy) lent it although the student was blocked from borrowing
+  overrodeBlock     Boolean    @default(false)
   issuedById        String?
   issuedBy          Admin?     @relation("LoanIssuedBy", fields: [issuedById], references: [id], onDelete: SetNull)
   returnedToId      String?

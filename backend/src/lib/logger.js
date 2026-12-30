@@ -15,3 +15,9 @@ export const logger = pino({
       ? { target: "pino-pretty", options: { colorize: true, translateTime: "HH:MM:ss", ignore: "pid,hostname" } }
       : undefined,
 });
+
+/**
+ * An API path for logs and error reports: /api/v1/admin/get-student, without the roll number or id after
+ * it and without the query string, which can hold search text
+ */
+export const loggedPath = (url) => url.split("?")[0].split("/").slice(0, 5).join("/");

@@ -1,5 +1,5 @@
 import { ApiError } from "../utils/ApiError.js";
-import { logger } from "../lib/logger.js";
+import { loggedPath, logger } from "../lib/logger.js";
 import { captureException } from "../lib/sentry.js";
 
 export const notFoundHandler = (req, res) => {
@@ -38,7 +38,7 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   (req.log ?? logger).error({ err }, "request failed");
-  captureException(err, { method: req.method, path: req.originalUrl });
+  captureException(err, { method: req.method, path: loggedPath(req.originalUrl) });
 
   const status = known?.statusCode ?? 500;
   const message = known?.message ?? "Something went wrong on the server. Try again in a moment.";

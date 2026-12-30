@@ -136,6 +136,8 @@ export const loginUser = async (req, res) => {
 
   // One message for unknown account and wrong password so accounts can't be probed
   if (!(await isPasswordCorrect(password, user?.password))) {
+    // Not what was typed: people type passwords into the wrong field
+    req.log.warn({ account: user ? `user ${user.id}` : null, ip: req.ip }, "sign-in failed");
     throw new ApiError(401, "That email or username and password don't match.");
   }
   if (!user.isVerified) {

@@ -60,6 +60,7 @@ export const loginAdmin = async (req, res) => {
   const admin = await prisma.admin.findUnique({ where: { email } });
   // Same error for unknown email and wrong password so emails can't be enumerated
   if (!(await isPasswordCorrect(password, admin?.password))) {
+    req.log.warn({ account: admin ? `admin ${admin.id}` : null, ip: req.ip }, "sign-in failed");
     throw new ApiError(401, "That email and password don't match.");
   }
   // Checked after the password, so the answer doesn't tell strangers which emails are staff

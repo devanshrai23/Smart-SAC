@@ -8,10 +8,11 @@ export const iiitaEmail = z
   .string()
   .trim()
   .toLowerCase()
+  .max(254, "That email is too long")
   .email("Enter a valid email address")
   .refine((v) => v.endsWith("@iiita.ac.in"), "Use your @iiita.ac.in email address");
 
-export const email = z.string().trim().toLowerCase().email("Enter a valid email address");
+export const email = z.string().trim().toLowerCase().max(254, "That email is too long").email("Enter a valid email address");
 
 export const password = z
   .string()
@@ -115,7 +116,7 @@ export const announcementSchema = z.object({
 
 export const roomSchema = z.object({
   name: required("Room name", 60),
-  capacity: z.number({ invalid_type_error: "Enter a number" }).int().min(1, "Capacity is at least 1").max(500, "Capacity is at most 500"),
+  capacity: z.number({ error: "Enter a number" }).int().min(1, "Capacity is at least 1").max(500, "Capacity is at most 500"),
   description: z.string().trim().max(200, "Keep it under 200 characters").optional(),
 });
 

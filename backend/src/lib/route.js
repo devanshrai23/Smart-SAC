@@ -2,6 +2,7 @@ import { Router } from "express";
 import { registry, ResponseEnvelope, errorResponse } from "./openapi.js";
 import { ApiError } from "../utils/ApiError.js";
 import { requireUser, requireAdmin, requireAccount } from "../middlewares/auth.middleware.js";
+import { defaultLimiter } from "../middlewares/rateLimit.middleware.js";
 
 const AUTH = { user: requireUser, admin: requireAdmin, any: requireAccount };
 
@@ -43,7 +44,7 @@ export const validateRequest =
  *
  *   routes.post("/book-room", { summary, auth: "user", body: BookRoomBody }, handler)
  *
- * registers the Express route (auth -> rate limit -> validation -> handler) and the matching
+ * registers the Express route (auth -> rate limits -> validation -> handler) and the matching
  * OpenAPI operation, so the docs at /api/docs can't drift from what the server accepts.
  */
 export const createRoutes = ({ prefix, tag }) => {
@@ -61,8 +62,8 @@ export const createRoutes = ({ prefix, tag }) => {
           next();
         },
       ];
-      // Auth first, so a limiter on a signed-in route can count per account (req.user)
-      if (auth) chain.push(AUTH[auth]);
+      // Auth first, so limits on a signed-in route count per account
+      if (auth) chain.push(AUTH[auth], defaultLimiter(method));
       if (limiter) chain.push(limiter);
       if (body || query || params) chain.push(validateRequest({ body, query, params }));
       router[method](path, ...chain, ...handlers);
@@ -83,7 +84,7 @@ export const createRoutes = ({ prefix, tag }) => {
           200: { description: "Success", content: { "application/json": { schema: ResponseEnvelope } } },
           ...(body || query || params ? { 400: errorResponse("Invalid input; `errors` lists each problem field") } : {}),
           ...(auth ? { 401: errorResponse("Not signed in, or the session expired") } : {}),
-          ...(limiter ? { 429: errorResponse("Too many attempts; retry after the Retry-After header") } : {}),
+          ...(limiter || auth ? { 429: errorResponse("Too many attempts; retry after the Retry-After header") } : {}),
         },
       });
     };

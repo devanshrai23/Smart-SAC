@@ -239,6 +239,8 @@ export const deleteAccount = async (req, res) => {
   if (out > 0) throw new ApiError(409, "Return what you have out first, then delete your account.");
 
   await prisma.user.delete({ where: { id: user.id } });
+  // The sessions went with the account; this closes their live streams
+  await endSessionsFor({ userId: user.id });
   // A hold or room booking it had is gone too
   publish("equipment.changed", {}, { everyone: true });
   publish("room.changed", {}, { everyone: true });

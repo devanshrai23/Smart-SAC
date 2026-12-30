@@ -8,6 +8,7 @@ import { announceEquipmentChange } from "../services/equipment.service.js";
 import {
   DAY,
   DUE_SOON_MINUTES,
+  HOLD_AGAIN_MINUTES,
   MINUTE,
   NOTIFICATION_RETENTION_DAYS,
   RESERVATION_REMINDER_MINUTES,
@@ -60,7 +61,7 @@ const clearExpiredHolds = async (now) => {
     await notify(item.reservedById, {
       type: "reservation_expired",
       title: `Your hold on the ${item.name} ended`,
-      body: "It wasn't collected in time. Reserve it again if it's still free.",
+      body: "It wasn't collected in time. If it's still free you can borrow it at the desk.",
       link: "/student/dashboard",
     });
   }
@@ -149,13 +150,14 @@ export const runReminders = async (now = new Date()) => ({
  * NOTIFICATION_RETENTION_DAYS; each announcement adds one per student) and sign-ups never confirmed
  */
 export const runCleanup = async (now = new Date()) => {
-  const [announcements, history, unconfirmed, sessions, notifications, codeCounts] = await Promise.all([
+  const [announcements, history, unconfirmed, sessions, notifications, codeCounts, holds] = await Promise.all([
     prisma.announcement.deleteMany({ where: { expireAt: { lte: now } } }),
     prisma.equipmentHistory.deleteMany({ where: { expireAt: { lte: now } } }),
     prisma.user.deleteMany({ where: { isVerified: false, emailVerificationExpires: { lte: now } } }),
     prisma.session.deleteMany({ where: { expiresAt: { lte: now } } }),
     prisma.notification.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - NOTIFICATION_RETENTION_DAYS * DAY) } } }),
     prisma.emailCodeCount.deleteMany({ where: { since: { lte: new Date(now.getTime() - DAY) } } }),
+    prisma.equipmentHold.deleteMany({ where: { heldAt: { lte: new Date(now.getTime() - HOLD_AGAIN_MINUTES * MINUTE) } } }),
   ]);
   if (announcements.count > 0) publish("announcement.changed", {}, { everyone: true });
   return {
@@ -165,6 +167,7 @@ export const runCleanup = async (now = new Date()) => {
     sessions: sessions.count,
     notifications: notifications.count,
     codeCounts: codeCounts.count,
+    holds: holds.count,
   };
 };
 

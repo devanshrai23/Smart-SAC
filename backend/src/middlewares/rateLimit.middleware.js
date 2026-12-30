@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { isIPv6 } from "net";
 import { ApiError } from "../utils/ApiError.js";
 import { env } from "../config/env.js";
-import { MINUTE } from "../config/policy.js";
+import { MINUTE, READS_PER_MINUTE, WRITES_PER_MINUTE } from "../config/policy.js";
 
 // Minimal in-memory fixed-window limiter. `keyBy(req)` names who is being counted.
 // Good enough for a single backend instance; use a shared store (e.g. Redis) if you scale out.
@@ -29,8 +29,10 @@ export const rateLimit = ({ windowMs, max, keyBy }) => {
 
     entry.count += 1;
     if (entry.count > max) {
-      res.set("Retry-After", Math.ceil((entry.resetAt - now) / 1000));
-      return next(new ApiError(429, "Too many attempts. Wait a few minutes and try again."));
+      const seconds = Math.ceil((entry.resetAt - now) / 1000);
+      res.set("Retry-After", seconds);
+      const minutes = Math.ceil(seconds / 60);
+      return next(new ApiError(429, `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`));
     }
     next();
   };
@@ -56,6 +58,14 @@ export const createAuthLimiters = () => [
   rateLimit({ windowMs: 15 * MINUTE, max: 10, keyBy: (req) => `${req.routeId} ${addressOf(req)} ${typedEmail(req)}` }),
   rateLimit({ windowMs: 15 * MINUTE, max: 100, keyBy: (req) => `${req.routeId} ${typedEmail(req)}` }),
 ];
+
+/** Counts per signed-in account, so classmates on one campus address don't share a count. The route must run auth first. */
+export const accountLimiter = ({ windowMs, max }) => rateLimit({ windowMs, max, keyBy: (req) => `${req.account.kind} ${req.account.id}` });
+
+const readLimiter = accountLimiter({ windowMs: MINUTE, max: READS_PER_MINUTE });
+const writeLimiter = accountLimiter({ windowMs: MINUTE, max: WRITES_PER_MINUTE });
+/** Every signed-in route gets this one (lib/route.js), on top of its own `limiter` */
+export const defaultLimiter = (method) => (method === "get" ? readLimiter : writeLimiter);
 
 // Tests sign in many times from one address; limiting them would only test the limiter
 export const authLimiter = env.isTest ? (req, res, next) => next() : createAuthLimiters();

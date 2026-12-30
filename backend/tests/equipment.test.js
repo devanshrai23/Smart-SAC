@@ -75,12 +75,14 @@ describe("live updates", () => {
       status: () => res,
       set: () => res,
       flushHeaders() {},
+      on: (event, fn) => (handlers[event] = fn),
+      end: () => handlers.close(),
       write(chunk) {
         const data = /^data: (.*)\n\n$/.exec(chunk)?.[1];
         if (data) types.push(JSON.parse(data).type);
       },
     };
-    subscribe({ account, on: (event, fn) => (handlers[event] = fn) }, res);
+    subscribe({ account, tokenExpiresAt: Date.now() + 15 * 60 * 1000 }, res);
     return { types, close: () => handlers.close() };
   };
 

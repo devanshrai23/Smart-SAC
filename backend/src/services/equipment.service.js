@@ -8,6 +8,7 @@ import { getStanding } from "./standing.service.js";
 import {
   DAY,
   HISTORY_RETENTION_DAYS,
+  HOLD_AGAIN_MINUTES,
   LATE_GRACE_MINUTES,
   MINUTE,
   RESERVATION_MINUTES,
@@ -40,6 +41,9 @@ export const liveHold = (item, now = new Date()) =>
   item.status === "available" && item.reservedById && item.reservedUntil && item.reservedUntil > now
     ? { userId: item.reservedById, until: item.reservedUntil, user: item.reservedBy ?? null }
     : null;
+
+/** The desk ended the hold, or it was collected: the student doesn't have to wait to hold this item again */
+const forgetHold = (db, equipmentId, userId) => db.equipmentHold.deleteMany({ where: { equipmentId, userId } });
 
 const blockedError = (standing) =>
   new ApiError(409, standing.message, [
@@ -137,6 +141,9 @@ export const lendEquipment = async ({ equipmentId, rollNo, durationMinutes, admi
       );
     }
 
+    // Collected, so it doesn't count against holding it again
+    if (user) await forgetHold(tx, equipmentId, user.id);
+
     const dueAt = untilClosing(durationMinutes, now);
     const loan = await tx.loan.create({
       data: {
@@ -224,6 +231,7 @@ export const setEquipmentStatus = async ({ equipmentId, status, adminId }) => {
       });
     }
     const hold = status === "broken" ? liveHold(item, now) : null;
+    if (hold) await forgetHold(tx, equipmentId, hold.userId);
 
     const updated = await tx.equipment.update({
       where: { id: equipmentId },
@@ -266,6 +274,7 @@ export const releaseReservation = async ({ equipmentId }) => {
     where: { id: equipmentId },
     data: { reservedById: null, reservedUntil: null, reservationRemindedAt: null },
   });
+  await forgetHold(prisma, equipmentId, hold.userId);
   await notify(hold.userId, {
     type: "reservation_expired",
     title: `The desk released your hold on the ${item.name}`,
@@ -298,6 +307,15 @@ export const reserveEquipment = async ({ equipmentId, user }) => {
       throw new ApiError(409, `You're already holding the ${existing.name}. Collect it or cancel that first.`);
     }
 
+    const lastHold = await tx.equipmentHold.findUnique({ where: { equipmentId_userId: { equipmentId, userId: user.id } } });
+    const holdAgainAt = lastHold && new Date(lastHold.heldAt.getTime() + HOLD_AGAIN_MINUTES * MINUTE);
+    if (holdAgainAt > now) {
+      throw new ApiError(
+        409,
+        `You held this item a short time ago. You can reserve it again at ${formatClock(holdAgainAt)}, or borrow it at the desk now if it's free.`
+      );
+    }
+
     // Conditional update so two students tapping at once can't both get the item
     const { count } = await tx.equipment.updateMany({
       where: { id: equipmentId, status: "available", OR: [{ reservedUntil: null }, { reservedUntil: { lte: now } }] },
@@ -308,6 +326,11 @@ export const reserveEquipment = async ({ equipmentId, user }) => {
       if (!item) throw new ApiError(404, "That item doesn't exist.");
       throw new ApiError(409, "Someone else just borrowed or reserved this item.");
     }
+    await tx.equipmentHold.upsert({
+      where: { equipmentId_userId: { equipmentId, userId: user.id } },
+      create: { equipmentId, userId: user.id, heldAt: now },
+      update: { heldAt: now },
+    });
   });
 
   announceEquipmentChange(equipmentId, [user.id]);

@@ -1,17 +1,18 @@
 import { z } from "../lib/zod.js";
 import { createRoutes } from "../lib/route.js";
-import { authLimiter, rateLimit } from "../middlewares/rateLimit.middleware.js";
+import { accountLimiter, authLimiter } from "../middlewares/rateLimit.middleware.js";
 import * as v from "../validation/common.js";
 import * as user from "../controllers/user.controller.js";
 import * as features from "../controllers/features.controller.js";
-import { MESSAGES_PAGE_SIZE, MESSAGES_PER_MINUTE, MINUTE, ROOM_MAX_HOURS_PER_BOOKING } from "../config/policy.js";
+import { HOUR, MESSAGES_PAGE_SIZE, MESSAGES_PER_MINUTE, MINUTE, ROOM_MAX_HOURS_PER_BOOKING, TICKETS_PER_HOUR } from "../config/policy.js";
 
 const routes = createRoutes({ prefix: "/users", tag: "Students" });
 const { get, post } = routes;
 
-// Counted per student (these routes run auth first), so classmates on one campus address don't share a count
-const deleteAccountLimiter = rateLimit({ windowMs: 15 * MINUTE, max: 10, keyBy: (req) => req.user.id });
-const messageLimiter = rateLimit({ windowMs: MINUTE, max: MESSAGES_PER_MINUTE, keyBy: (req) => req.user.id });
+// Shared by the routes that check the current password, so a borrowed session can't be used to guess it
+const passwordLimiter = accountLimiter({ windowMs: 15 * MINUTE, max: 10 });
+const messageLimiter = accountLimiter({ windowMs: MINUTE, max: MESSAGES_PER_MINUTE });
+const ticketLimiter = accountLimiter({ windowMs: HOUR, max: TICKETS_PER_HOUR });
 
 // ---------------------------------------------------------------- schemas
 
@@ -133,14 +134,14 @@ post("/resend-verification-email", { summary: "Send a new verification code", li
 post("/login", { summary: "Sign in with email or username; sets the session cookies", limiter: authLimiter, body: LoginBody, tags: ["Auth"] }, user.loginUser);
 post("/logout", { summary: "Sign out and revoke the refresh token", auth: "user", tags: ["Auth"] }, user.logoutUser);
 post("/refresh-token", { summary: "Rotate the session cookies using the refresh-token cookie", tags: ["Auth"] }, user.refreshAccessToken);
-post("/change-password", { summary: "Change the signed-in student's password", auth: "user", body: ChangePasswordBody, tags: ["Auth"] }, user.changeCurrentPassword);
+post("/change-password", { summary: "Change the signed-in student's password", auth: "user", limiter: passwordLimiter, body: ChangePasswordBody, tags: ["Auth"] }, user.changeCurrentPassword);
 post("/forgot-password", { summary: "Email a password reset code", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.forgotPassword);
 post("/verify-reset-token", { summary: "Check a password reset code before choosing a new password", limiter: authLimiter, body: EmailCodeBody, tags: ["Auth"] }, user.verifyResetToken);
 post("/reset-password", { summary: "Set a new password with a reset code", limiter: authLimiter, body: ResetPasswordBody, tags: ["Auth"] }, user.resetPassword);
 
 get("/current-user", { summary: "The signed-in student with their loans, standing, hold and room bookings", auth: "user" }, user.getCurrentUser);
 post("/update-account-details", { summary: "Update profile fields and game ratings", auth: "user", body: UpdateProfileBody }, user.updateAccountDetails);
-post("/delete-account", { summary: "Delete the signed-in student's account (needs the password; nothing may be out)", auth: "user", limiter: deleteAccountLimiter, body: DeleteAccountBody, tags: ["Auth"] }, user.deleteAccount);
+post("/delete-account", { summary: "Delete the signed-in student's account (needs the password; nothing may be out)", auth: "user", limiter: passwordLimiter, body: DeleteAccountBody, tags: ["Auth"] }, user.deleteAccount);
 
 // ---------------------------------------------------------------- dashboard and equipment
 
@@ -159,8 +160,8 @@ get("/get-messages/:otherUserId", { summary: "A page of a conversation, newest l
 
 // ---------------------------------------------------------------- tickets
 
-post("/create-ticket", { summary: "Report broken equipment", auth: "user", body: BrokenTicketBody, tags: ["Tickets"] }, features.createBrokenTicket);
-post("/request-new-equipment", { summary: "Ask the SAC for new equipment", auth: "user", body: RequestTicketBody, tags: ["Tickets"] }, features.createRequestTicket);
+post("/create-ticket", { summary: "Report broken equipment", auth: "user", limiter: ticketLimiter, body: BrokenTicketBody, tags: ["Tickets"] }, features.createBrokenTicket);
+post("/request-new-equipment", { summary: "Ask the SAC for new equipment", auth: "user", limiter: ticketLimiter, body: RequestTicketBody, tags: ["Tickets"] }, features.createRequestTicket);
 get("/get-my-tickets", { summary: "Tickets this student opened", auth: "user", tags: ["Tickets"] }, features.getMyTickets);
 get("/get-ticket/:ticketId", { summary: "One of this student's tickets with its timeline", auth: "user", params: v.idParam("ticketId"), tags: ["Tickets"] }, features.getMyTicket);
 post("/add-ticket-comment/:ticketId", { summary: "Reply on your ticket", auth: "user", params: v.idParam("ticketId"), body: CommentBody, tags: ["Tickets"] }, features.commentAsStudent);

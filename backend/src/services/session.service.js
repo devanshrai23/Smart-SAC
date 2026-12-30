@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../db/index.js";
+import { closeStreams } from "../lib/events.js";
 import { ApiError } from "../utils/ApiError.js";
 import { generateAccessToken, generateRefreshToken, ROLES, verifyRefreshToken } from "../utils/auth.js";
 
@@ -62,10 +63,15 @@ export const rotateSession = async (incoming, role, { canSignIn = () => true } =
   return { tokens, account };
 };
 
-export const endSession = (sessionId) => prisma.session.deleteMany({ where: { id: sessionId } });
+export const endSession = async (sessionId) => {
+  await prisma.session.deleteMany({ where: { id: sessionId } });
+  closeStreams((client) => client.sessionId === sessionId);
+};
 
 /** Sign an account out everywhere, e.g. after a password change. `except` keeps the current device. */
-export const endSessionsFor = (owner, { except } = {}) => {
+export const endSessionsFor = async (owner, { except } = {}) => {
   if (!owner.userId && !owner.adminId) throw new Error("endSessionsFor needs a userId or an adminId");
-  return prisma.session.deleteMany({ where: { ...owner, ...(except && { id: { not: except } }) } });
+  await prisma.session.deleteMany({ where: { ...owner, ...(except && { id: { not: except } }) } });
+  const [kind, id] = owner.adminId ? ["admin", owner.adminId] : ["user", owner.userId];
+  closeStreams((client) => client.kind === kind && client.accountId === id && client.sessionId !== except);
 };

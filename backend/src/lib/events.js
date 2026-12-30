@@ -1,4 +1,6 @@
 import { logger } from "./logger.js";
+import { ApiError } from "../utils/ApiError.js";
+import { HOUR, MAX_STREAMS_PER_ACCOUNT } from "../config/policy.js";
 
 // Server-Sent Events hub. Browsers keep one GET /api/v1/events connection open; when something
 // changes, the server pushes a small {type, ...ids} message and the page refetches what it shows.
@@ -8,8 +10,15 @@ const clients = new Map();
 let nextClientId = 0;
 const HEARTBEAT_MS = 25 * 1000;
 
-/** Attach the response as a live stream for req.account. Ends when the browser disconnects. */
+/**
+ * Attach the response as a live stream for req.account. It ends when the browser disconnects, when its
+ * session ends, and at the latest when the access token that opened it expires: the browser then
+ * reconnects by itself, which checks the session again.
+ */
 export const subscribe = (req, res) => {
+  const open = [...clients.values()].filter((c) => c.kind === req.account.kind && c.accountId === req.account.id).length;
+  if (open >= MAX_STREAMS_PER_ACCOUNT) throw new ApiError(429, "Live updates are already open in too many tabs.");
+
   res.status(200).set({
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache, no-transform",
@@ -22,11 +31,14 @@ export const subscribe = (req, res) => {
   res.write(`data: ${JSON.stringify({ type: "connected" })}\n\n`);
 
   const id = ++nextClientId;
-  clients.set(id, { res, kind: req.account.kind, accountId: req.account.id });
+  clients.set(id, { res, kind: req.account.kind, accountId: req.account.id, sessionId: req.sessionId });
   const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
+  // At most an hour, because setTimeout fires at once when a configured token life is over 24 days
+  const lifetime = setTimeout(() => res.end(), Math.min(req.tokenExpiresAt - Date.now(), HOUR));
 
-  req.on("close", () => {
+  res.on("close", () => {
     clearInterval(heartbeat);
+    clearTimeout(lifetime);
     clients.delete(id);
   });
 };
@@ -52,8 +64,14 @@ export const publish = (type, data = {}, audience = { everyone: true }) => {
   logger.debug({ type, sent }, "live event published");
 };
 
-/** Close every stream (used on shutdown so the server can exit) */
-export const closeAllStreams = () => {
-  for (const client of clients.values()) client.res.end();
-  clients.clear();
+/** Close the streams `which(client)` picks. Removed at once, so nothing published after this reaches them. */
+export const closeStreams = (which) => {
+  for (const [id, client] of clients) {
+    if (!which(client)) continue;
+    client.res.end();
+    clients.delete(id);
+  }
 };
+
+/** Close every stream (used on shutdown so the server can exit) */
+export const closeAllStreams = () => closeStreams(() => true);

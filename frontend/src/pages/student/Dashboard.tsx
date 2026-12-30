@@ -236,7 +236,7 @@ const StudentDashboard = () => {
 
                 <p className="mt-4 text-sm text-muted-foreground">
                   Reserve a free item to hold it for {RESERVATION_MINUTES} minutes, then collect it from the SAC desk. You can hold one item at a
-                  time.
+                  time, and the same item again after an hour if you didn't collect it.
                 </p>
               </section>
 

@@ -50,11 +50,12 @@ const loadAccount = async (decoded) => {
   return account;
 };
 
-/** Sets req.user (the student or staff member), req.account and req.sessionId */
+/** Sets req.user (the student or staff member), req.account, req.sessionId and req.tokenExpiresAt (ms) */
 const authenticate = async (req, decoded) => {
   req.user = await loadAccount(decoded);
   req.account = { kind: decoded.role === ROLES.ADMIN ? "admin" : "user", id: req.user.id };
   req.sessionId = decoded.sid;
+  req.tokenExpiresAt = decoded.exp * 1000;
 };
 
 /** Students only */

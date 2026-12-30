@@ -9,6 +9,7 @@ export const PASSWORD = "Test@1234";
 
 const TABLES = [
   "EmailCodeCount",
+  "EquipmentHold",
   "Session",
   "Notification",
   "TicketEvent",

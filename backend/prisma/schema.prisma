@@ -106,6 +106,7 @@ model User {
   messagesReceived   Message[]          @relation("MessagesReceived")
   equipments         Equipment[]        @relation("EquipmentHolder")
   reservations       Equipment[]        @relation("EquipmentReservations")
+  holds              EquipmentHold[]
   equipmentHistories EquipmentHistory[]
   tickets            Ticket[]
   ticketEvents       TicketEvent[]
@@ -142,6 +143,18 @@ model EmailCodeCount {
   email String   @id
   sent  Int
   since DateTime
+}
+
+// When a student last held an item without collecting it (HOLD_AGAIN_MINUTES). Collecting it removes the row.
+model EquipmentHold {
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  heldAt      DateTime
+
+  @@id([equipmentId, userId])
+  @@index([userId])
 }
 
 model UserGameRating {
@@ -202,6 +215,7 @@ model Equipment {
   history EquipmentHistory[]
   tickets Ticket[]
   loans   Loan[]
+  holds   EquipmentHold[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -193,13 +193,14 @@ Defined once in `backend/src/config/policy.js`:
 | Rule | Value |
 |---|---|
 | Opening hours | 6:00 to 22:00, every day |
-| Reservation hold | 15 minutes, one at a time; only while the SAC is open, and never past closing |
+| Reservation hold | 15 minutes, one at a time; only while the SAC is open, and never past closing. A hold that isn't collected stops the same student from holding the same item again until 60 minutes after it started |
 | Lend duration | 15 minutes to 8 hours, due by closing at the latest; a loan made after closing keeps the time staff picked |
 | Late-return grace | 10 minutes |
 | Borrowing block | 3 late returns in 30 days, for 7 days; or while anything is overdue |
 | Room bookings | Whole hours, 6:00 to 22:00, up to 2 hours, up to 7 days ahead, 2 upcoming per student; the hour under way can still be booked |
-| Email codes | 6 digits, 5 tries per code, a new code at most once a minute; sign-up and staff codes last 24 hours, student reset codes 10 minutes |
+| Email codes | 6 digits, 5 tries per code, a new code at most once a minute and 10 a day per inbox; sign-up and staff codes last 24 hours, student reset codes 10 minutes |
 | Chat | 30 messages a minute per student |
+| Requests per account | 60 changes and 600 reads a minute, 5 tickets an hour, 10 tries at the current password in 15 minutes, 10 live-update streams |
 | Unconfirmed sign-ups | Hold nothing (a newer sign-up with the same email, username, phone or roll number replaces them) and are deleted when their code expires |
 | Retention | History and notifications 90 days; sessions end 10 days after their last refresh |
 

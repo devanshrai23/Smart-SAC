@@ -7,6 +7,8 @@ export const SAC_CLOSE_HOUR = 22;
 /** Equipment reservations */
 export const RESERVATION_MINUTES = 15;
 export const RESERVATION_REMINDER_MINUTES = 5;
+/** After a hold that wasn't collected, the wait before the same student can hold the same item again */
+export const HOLD_AGAIN_MINUTES = 60;
 
 /** Loans */
 export const LOAN_MIN_MINUTES = 15;
@@ -34,6 +36,14 @@ export const NOTIFICATION_RETENTION_DAYS = 90;
 export const MESSAGES_PAGE_SIZE = 50;
 /** Chat messages one student can send in a minute, so nobody can flood a classmate */
 export const MESSAGES_PER_MINUTE = 30;
+
+/** What one signed-in account can do, on every route together. Far above what a person at a busy desk needs. */
+export const WRITES_PER_MINUTE = 60;
+export const READS_PER_MINUTE = 600;
+/** Lower than other writes: each new ticket emails the sports head */
+export const TICKETS_PER_HOUR = 5;
+/** Tabs and devices of one account that get live updates; more still work, without them */
+export const MAX_STREAMS_PER_ACCOUNT = 10;
 
 /** Email codes (verification, password reset): wrong guesses allowed per code, and the wait between codes */
 export const MAX_CODE_ATTEMPTS = 5;

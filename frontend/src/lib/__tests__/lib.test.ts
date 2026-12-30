@@ -57,6 +57,8 @@ describe("formatting", () => {
     expect(formatMinutes(45)).toBe("45 min");
     expect(formatMinutes(90)).toBe("1 hr 30 min");
     expect(formatMinutes(120)).toBe("2 hr");
+    expect(formatMinutes(47 * 60)).toBe("47 hr");
+    expect(formatMinutes(18345)).toBe("12 days");
     expect(formatHour(0)).toBe("12 AM");
     expect(formatHour(12)).toBe("12 PM");
     expect(formatHour(17)).toBe("5 PM");

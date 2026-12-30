@@ -27,7 +27,7 @@ export const NotificationBell = ({ className }: { className?: string }) => {
     queryFn: () => api.get<NotificationsResponse>("/users/get-notifications?limit=30"),
   });
 
-  // Optimistic: the badge and dots clear immediately; the server catches up
+  // Optimistic: the badge and highlights clear immediately; the server catches up
   const markRead = useMutation({
     mutationFn: (ids?: string[]) => api.post("/users/mark-notifications-read", ids ? { ids } : {}),
     onMutate: async (ids) => {
@@ -64,7 +64,7 @@ export const NotificationBell = ({ className }: { className?: string }) => {
         <button
           type="button"
           className={cn(
-            "relative inline-flex items-center justify-center h-9 w-9 rounded-md text-court-foreground transition-colors hover:bg-white/10 focus-visible:outline-line [&_svg]:size-4",
+            "hit relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-court-foreground transition-colors hover:bg-court-rule active:translate-y-px focus-visible:outline-line [&_svg]:size-4",
             className
           )}
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
@@ -75,7 +75,7 @@ export const NotificationBell = ({ className }: { className?: string }) => {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(24rem,calc(100vw-2rem))] p-0">
         <div className="flex items-center justify-between gap-4 px-4 py-3 border-b border-border">
-          <p className="type-heading text-base">Notifications</p>
+          <p className="text-base font-semibold">Notifications</p>
           {unread > 0 && (
             <Button variant="link" size="sm" className="h-auto p-0" onClick={() => markRead.mutate(undefined)}>
               Mark all read
@@ -94,8 +94,8 @@ export const NotificationBell = ({ className }: { className?: string }) => {
                   type="button"
                   onClick={() => openNotification(n)}
                   className={cn(
-                    "w-full text-left px-4 py-3 border-l-[3px] transition-colors hover:bg-accent focus-visible:outline-offset-[-2px]",
-                    n.readAt ? "border-transparent" : "border-line"
+                    "w-full px-4 py-3 text-left transition-colors hover:bg-accent active:bg-muted focus-visible:outline-offset-[-2px]",
+                    !n.readAt && "bg-line/20"
                   )}
                 >
                   <span className={cn("block text-sm leading-snug", !n.readAt && "font-semibold")}>{n.title}</span>

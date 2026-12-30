@@ -15,24 +15,27 @@ const MARGIN = 6;
 
 interface CourtDiagramProps {
   orientation?: "portrait" | "landscape";
+  /** Leave out the strip around the lines, so the drawing's edge is the court's edge */
+  flush?: boolean;
   className?: string;
 }
 
-const CourtDiagram = ({ orientation = "portrait", className }: CourtDiagramProps) => {
+const CourtDiagram = ({ orientation = "portrait", flush = false, className }: CourtDiagramProps) => {
   const portrait = orientation === "portrait";
+  const margin = flush ? 0 : MARGIN;
   const viewBox = portrait
-    ? `${-MARGIN} ${-MARGIN} ${COURT_W + MARGIN * 2} ${COURT_L + MARGIN * 2}`
-    : `${-MARGIN} ${-MARGIN} ${COURT_L + MARGIN * 2} ${COURT_W + MARGIN * 2}`;
+    ? `${-margin} ${-margin} ${COURT_W + margin * 2} ${COURT_L + margin * 2}`
+    : `${-margin} ${-margin} ${COURT_L + margin * 2} ${COURT_W + margin * 2}`;
 
   return (
     <svg
       viewBox={viewBox}
-      className={cn("block", className)}
+      className={cn("block overflow-visible", className)}
       role="img"
       aria-label="Top-down drawing of a badminton court"
     >
       <g transform={portrait ? undefined : `translate(0 ${COURT_W}) rotate(-90)`}>
-        <g fill="none" stroke="hsl(var(--line))" strokeWidth={0.5} strokeLinecap="square">
+        <g fill="none" stroke="currentColor" strokeWidth={0.4} strokeLinecap="square">
           <rect x={0} y={0} width={COURT_W} height={COURT_L} />
           <line x1={SINGLES_INSET} y1={0} x2={SINGLES_INSET} y2={COURT_L} />
           <line x1={COURT_W - SINGLES_INSET} y1={0} x2={COURT_W - SINGLES_INSET} y2={COURT_L} />
@@ -49,13 +52,12 @@ const CourtDiagram = ({ orientation = "portrait", className }: CourtDiagramProps
           y1={NET_Y}
           x2={COURT_W + 1.5}
           y2={NET_Y}
-          stroke="white"
-          strokeOpacity={0.85}
+          className="stroke-court-foreground"
           strokeWidth={0.6}
           strokeDasharray="1 0.8"
         />
-        <circle cx={-1.5} cy={NET_Y} r={0.9} fill="white" fillOpacity={0.85} />
-        <circle cx={COURT_W + 1.5} cy={NET_Y} r={0.9} fill="white" fillOpacity={0.85} />
+        <circle cx={-1.5} cy={NET_Y} r={0.9} className="fill-court-foreground" />
+        <circle cx={COURT_W + 1.5} cy={NET_Y} r={0.9} className="fill-court-foreground" />
       </g>
     </svg>
   );

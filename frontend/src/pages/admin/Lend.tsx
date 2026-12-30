@@ -14,74 +14,74 @@ import type { StaffEquipmentItem, StudentSummary } from "@/lib/types";
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { ScanIdDialog } from "@/components/ScanIdDialog";
-import { LendHoldDialog } from "@/components/LendHoldDialog";
+import { DeskRow } from "@/components/DeskRow";
+import { HoldQueue } from "@/components/HoldQueue";
 import { DueBack } from "@/components/DueBack";
 import { Field, fieldProps } from "@/components/Field";
-import { EmptyState, ListSkeleton } from "@/components/states";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
 
+/** "Due" and "6:30 PM", or "Overdue by" and "25 min", for the two lines on a stub */
+const dueParts = ({ dueAt }: StaffEquipmentItem) => {
+  if (!dueAt) return ["Out", "No time"];
+  const text = formatDue(dueAt);
+  const word = text.startsWith("Overdue by") ? "Overdue by" : "Due";
+  return [word, text.slice(word.length + 1)];
+};
+
 /** What the desk knows about a roll number before lending */
 const StudentPanel = ({ summary, onLendHeld }: { summary: StudentSummary; onLendHeld: (equipmentId: string) => void }) => {
   const { student, standing } = summary;
+  const quiet = !standing.blocked && "text-muted-foreground";
   return (
-    <div className={cn("rounded-md border p-4 space-y-3", standing.blocked ? "border-destructive bg-destructive/5" : "border-border bg-card")} aria-live="polite">
+    <div className={cn("space-y-3 rounded-lg p-4", standing.blocked ? "bg-destructive text-destructive-foreground" : "bg-card shadow-sm")} aria-live="polite">
       <div>
-        <p className="font-medium">{student ? student.fullname : summary.rollNo}</p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-lg font-semibold leading-snug">{student ? student.fullname : summary.rollNo}</p>
+        <p className={cn("text-sm", quiet)}>
           {student ? (
             <>
               {student.roll_no}
               {student.phone_number && (
                 <>
                   {", "}
-                  <a href={`tel:${student.phone_number}`} className="tabular hover:text-primary">
+                  <a href={`tel:${student.phone_number}`} className="hit tabular underline underline-offset-4">
                     {student.phone_number}
                   </a>
                 </>
               )}
             </>
           ) : (
-            "No Smart SAC account for this roll number. You can still lend; they just won't get reminders."
+            "No Smart SAC account for this roll number. You can still lend; they just won’t get reminders."
           )}
         </p>
       </div>
 
       {standing.blocked ? (
         <p className="text-sm">
-          <span className="font-medium text-destructive">Borrowing blocked.</span> {standing.message}
+          <span className="font-semibold">Borrowing blocked.</span> {standing.message}
         </p>
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <p className={cn("text-sm", quiet)}>
           {standing.lateReturns === 0 ? "No late returns" : `${standing.lateReturns} late ${standing.lateReturns === 1 ? "return" : "returns"}`} in the last{" "}
           {standing.windowDays} days.
         </p>
       )}
 
       {summary.activeLoans.length > 0 && (
-        <div>
-          <p className="text-sm font-medium">Has out now</p>
-          <ul className="text-sm text-muted-foreground">
+        <div className="text-sm">
+          <p className="font-semibold">Has out now</p>
+          <ul className={cn(quiet)}>
             {summary.activeLoans.map((l) => (
               <li key={l.id} className="flex justify-between gap-3">
-                <span className="capitalize">{l.equipment.name}</span>
-                <span className={cn("tabular", l.overdue && "text-destructive font-medium")}>{formatDue(l.dueAt)}</span>
+                <span className="block min-w-0 break-words sentence">{l.equipment.name}</span>
+                <span className={cn("tabular shrink-0", l.overdue && "font-semibold", l.overdue && !standing.blocked && "text-destructive")}>{formatDue(l.dueAt)}</span>
               </li>
             ))}
           </ul>
@@ -89,9 +89,9 @@ const StudentPanel = ({ summary, onLendHeld }: { summary: StudentSummary; onLend
       )}
 
       {summary.reservation && (
-        <div className="flex items-center justify-between gap-3 border-l-[3px] border-line pl-3">
-          <p className="text-sm">
-            Holding the <span className="capitalize font-medium">{summary.reservation.equipmentName}</span> until {formatClock(summary.reservation.until)}
+        <div className="flex items-center justify-between gap-3 rounded-md bg-line px-3 py-2 text-line-foreground">
+          <p className="min-w-0 break-words text-sm">
+            Holding the <span className="font-semibold">{summary.reservation.equipmentName}</span> until {formatClock(summary.reservation.until)}
           </p>
           <Button type="button" size="sm" variant="outline" onClick={() => onLendHeld(summary.reservation!.equipmentId)}>
             Choose it
@@ -117,7 +117,6 @@ const LendPage = () => {
   const [override, setOverride] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [scanOpen, setScanOpen] = useState(false);
-  const [lendingHold, setLendingHold] = useState<StaffEquipmentItem | null>(null);
 
   const equipment = useQuery({ queryKey: qk.staffEquipment, queryFn: () => api.get<StaffEquipmentItem[]>("/admin/get-equipment") });
   const summary = useQuery({
@@ -208,12 +207,6 @@ const LendPage = () => {
     onSettled: refresh,
   });
 
-  const release = useMutation({
-    mutationFn: (id: string) => api.post("/admin/release-reservation", { equipmentId: id }),
-    onSuccess: () => toast.success("Hold released"),
-    onSettled: refresh,
-  });
-
   /** Moves on to the Lend button, so 1-4 pick the duration and Enter lends instead of going to the item search */
   const chooseItem = (id: string) => {
     // The list grows back to full height first, so focusing scrolls the button to where it ends up
@@ -257,17 +250,17 @@ const LendPage = () => {
   return (
     <div className="min-h-screen bg-background">
       <Navbar role="admin" />
-      <PageHeader title="Lend & return" width="max-w-6xl" />
+      <PageHeader title="Lend & return" />
 
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-6xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        <div className="grid gap-12 lg:grid-cols-[26rem_minmax(0,1fr)]">
+      <main id="main" tabIndex={-1} className="shell pb-20 pt-10 focus:outline-none">
+        <div className="grid grid-cols-1 gap-x-14 gap-y-14 lg:grid-cols-[26rem_minmax(0,1fr)]">
           <section aria-labelledby="lend-heading">
-            <h2 id="lend-heading" className="type-heading text-xl mb-1">
+            <h2 id="lend-heading" className="type-heading mb-1 text-3xl">
               Lend equipment
             </h2>
-            <p className="text-sm text-muted-foreground mb-5">Scan or type the roll number, pick the item, press Enter.</p>
+            <p className="mb-6 text-muted-foreground">Scan or type the roll number, pick the item, press Enter.</p>
 
-            <form onSubmit={submit} className="space-y-5" noValidate>
+            <form onSubmit={submit} className="space-y-6" noValidate>
               <Field id="rollNo" label="Student roll number" error={errors.rollNo}>
                 <div className="flex gap-2">
                   <Input
@@ -306,23 +299,25 @@ const LendPage = () => {
                 ) : null)}
 
               <div className="space-y-2">
-                <label htmlFor="item-search" className="text-sm font-medium leading-none">
+                <label htmlFor="item-search" className="text-sm font-semibold leading-none">
                   Item
                 </label>
-                <CommandPrimitive shouldFilter={false} loop className="rounded-md border border-input bg-background" label="Choose an item">
+                <CommandPrimitive shouldFilter={false} loop className="overflow-hidden rounded-lg border border-input bg-card" label="Choose an item">
                   <CommandPrimitive.Input
                     ref={itemSearch}
                     id="item-search"
                     value={itemQuery}
                     onValueChange={setItemQuery}
                     placeholder={chosen ? `Chosen: ${chosen.name}` : "Type to filter free items"}
-                    className="flex h-10 w-full bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground border-b border-border"
+                    className="flex h-11 w-full border-b border-border bg-transparent px-3 outline-none placeholder:text-muted-foreground focus-visible:outline focus-visible:-outline-offset-2"
                     aria-invalid={errors.equipmentId ? true : undefined}
                     aria-describedby={errors.equipmentId ? "equipmentId-error" : undefined}
                   />
-                  <CommandPrimitive.List className="max-h-52 overflow-y-auto p-1">
+                  <CommandPrimitive.List className="max-h-60 overflow-y-auto p-1">
                     {equipment.isLoading ? (
                       <p className="px-2 py-3 text-sm text-muted-foreground">Loading…</p>
+                    ) : !equipment.data ? (
+                      <p className="px-2 py-3 text-sm text-muted-foreground">Couldn’t load the items.</p>
                     ) : visibleItems.length === 0 ? (
                       <p className="px-2 py-3 text-sm text-muted-foreground">{lendable.length === 0 ? "Nothing is free right now." : "No free item matches that."}</p>
                     ) : (
@@ -332,12 +327,12 @@ const LendPage = () => {
                           value={item.id}
                           onSelect={() => chooseItem(item.id)}
                           className={cn(
-                            "flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-2 text-sm outline-none data-[selected=true]:bg-accent",
+                            "flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-2 outline-none data-[selected=true]:bg-accent",
                             equipmentId === item.id && "font-semibold"
                           )}
                         >
-                          <span className="capitalize">{item.name}</span>
-                          {equipmentId === item.id ? <span className="text-primary">Chosen</span> : item.reservation ? <span className="text-muted-foreground">Their hold</span> : null}
+                          <span className="block min-w-0 break-words sentence">{item.name}</span>
+                          {equipmentId === item.id ? <span className="shrink-0 text-sm text-primary">Chosen</span> : item.reservation ? <span className="shrink-0 rounded-md bg-line px-2 text-sm font-semibold text-line-foreground">Their hold</span> : null}
                         </CommandPrimitive.Item>
                       ))
                     )}
@@ -350,28 +345,27 @@ const LendPage = () => {
                 )}
               </div>
 
-              <fieldset>
-                <legend className="text-sm font-medium mb-2">For how long</legend>
-                <div className="flex flex-wrap gap-2">
-                  {LEND_PRESETS.map((minutes, i) => (
-                    <button
-                      key={minutes}
-                      type="button"
-                      aria-pressed={duration === minutes}
-                      onClick={() => setDuration(minutes)}
-                      className={cn(
-                        "h-8 px-3 rounded-md border text-sm tabular transition-colors",
-                        duration === minutes ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {formatMinutes(minutes)} <span className="sr-only">(key {i + 1})</span>
-                    </button>
-                  ))}
-                </div>
+              <div>
+                <p id="lend-duration" className="mb-2 text-sm font-semibold leading-none">
+                  For how long
+                </p>
+                <Segmented
+                  labelledBy="lend-duration"
+                  value={duration}
+                  onChange={setDuration}
+                  options={LEND_PRESETS.map((minutes, i) => ({
+                    value: minutes as number,
+                    label: (
+                      <>
+                        {formatMinutes(minutes)} <span className="sr-only">(key {i + 1})</span>
+                      </>
+                    ),
+                  }))}
+                />
                 <p className="mt-2 text-sm text-muted-foreground">
                   <DueBack minutes={duration} />. Keys 1 to {LEND_PRESETS.length} pick a duration.
                 </p>
-              </fieldset>
+              </div>
 
               {blocked && (
                 <div className="space-y-1">
@@ -391,107 +385,79 @@ const LendPage = () => {
                 ref={lendButton}
                 id="lend-submit"
                 type="submit"
-                className="w-full aria-disabled:opacity-50"
+                size="lg"
+                className="w-full"
                 // Not `disabled`, which would drop the focus: after an error, Enter tries again
                 aria-disabled={lend.isPending}
                 // The Enter that picked the item may still be held down when focus lands here
                 onKeyDown={(e) => e.repeat && e.preventDefault()}
               >
-                {lend.isPending ? "Lending…" : chosen ? `Lend the ${chosen.name}` : "Lend equipment"}
+                <span className="truncate">{lend.isPending ? "Lending…" : chosen ? `Lend the ${chosen.name}` : "Lend equipment"}</span>
               </Button>
             </form>
           </section>
 
           <div className="min-w-0 space-y-12">
+            {equipment.error && !equipment.data && (
+              <ErrorState title="Couldn’t load the equipment" error={equipment.error} onRetry={() => equipment.refetch()} />
+            )}
+
             <section aria-labelledby="held-heading">
-              <h2 id="held-heading" className="type-heading text-xl mb-1">
-                Waiting to collect <span className="text-muted-foreground tabular">{holds.length}</span>
+              <h2 id="held-heading" className="type-heading mb-1 text-3xl">
+                Waiting to collect {equipment.data && <span className="tabular text-muted-foreground">{holds.length}</span>}
               </h2>
-              <p className="text-sm text-muted-foreground mb-4">Students who reserved online. Check their ID, then lend it.</p>
+              <p className="mb-4 text-muted-foreground">Students who reserved online. Check their ID, then lend it.</p>
               {equipment.isLoading ? (
-                <ListSkeleton rows={2} />
-              ) : holds.length === 0 ? (
-                <p className="text-muted-foreground">No holds right now.</p>
+                <ListSkeleton rows={2} rowClassName="h-[4.75rem]" />
+              ) : !equipment.data ? (
+                <p className="text-muted-foreground">Not loaded yet.</p>
               ) : (
-                <ul className="divide-y divide-border border-y border-border">
-                  {holds.map((item) => (
-                    <li key={item.id} className="flex flex-col gap-3 py-3 border-l-[3px] !border-l-line pl-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <p className="font-medium capitalize">{item.name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {item.reservation!.name} ({item.reservation!.rollNo}), held until <span className="tabular">{formatClock(item.reservation!.until)}</span>
-                        </p>
-                      </div>
-                      <div className="flex gap-2 shrink-0">
-                        <Button size="sm" onClick={() => setLendingHold(item)}>
-                          Lend
-                        </Button>
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="sm" variant="ghost" className="text-muted-foreground">
-                              Release
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Release this hold?</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                The {item.name} becomes free for anyone, and {item.reservation!.name} gets a notification.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Keep the hold</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => release.mutate(item.id)}>Release hold</AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <HoldQueue items={items} empty="No holds right now." />
               )}
             </section>
 
             <section aria-labelledby="out-heading">
-              <h2 id="out-heading" className="type-heading text-xl mb-4">
-                Out now <span className="text-muted-foreground tabular">{out.length}</span>
+              <h2 id="out-heading" className="type-heading mb-4 text-3xl">
+                Out now {equipment.data && <span className="tabular text-muted-foreground">{out.length}</span>}
               </h2>
               {equipment.isLoading ? (
-                <ListSkeleton rows={4} />
+                <ListSkeleton rows={4} rowClassName="h-[4.75rem]" />
+              ) : !equipment.data ? (
+                <p className="text-muted-foreground">Not loaded yet.</p>
               ) : out.length === 0 ? (
                 <EmptyState title="Everything is back at the desk" />
               ) : (
-                <ul className="divide-y divide-border border-y border-border">
-                  {out.map((item) => (
-                    <li key={item.id} className={cn("flex items-center justify-between gap-4 py-3", item.overdue && "border-l-4 !border-l-destructive pl-3")}>
-                      <div className="min-w-0">
-                        <p className="font-medium capitalize">{item.name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {item.holder?.name ? `${item.holder.name} (${item.holder.rollNo})` : item.holder?.rollNo}
-                          {item.dueAt && (
-                            <span className={cn("tabular", item.overdue && "text-destructive font-medium")}>, {formatDue(item.dueAt)}</span>
-                          )}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="shrink-0"
-                        onClick={() => markReturned.mutate(item.id)}
-                        disabled={markReturned.isPending && markReturned.variables === item.id}
+                <ul className="space-y-2">
+                  {out.map((item) => {
+                    const [word, time] = dueParts(item);
+                    return (
+                      <DeskRow
+                        key={item.id}
+                        tone={item.overdue ? "late" : "out"}
+                        word={word}
+                        time={time}
+                        name={item.name}
+                        actions={
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => markReturned.mutate(item.id)}
+                            disabled={markReturned.isPending && markReturned.variables === item.id}
+                          >
+                            Mark returned
+                          </Button>
+                        }
                       >
-                        Mark returned
-                      </Button>
-                    </li>
-                  ))}
+                        {item.holder?.name ? `${item.holder.name} (${item.holder.rollNo})` : item.holder?.rollNo}
+                      </DeskRow>
+                    );
+                  })}
                 </ul>
               )}
             </section>
           </div>
         </div>
       </main>
-
-      <LendHoldDialog item={lendingHold} onClose={() => setLendingHold(null)} />
 
       <ScanIdDialog
         open={scanOpen}

@@ -26,41 +26,43 @@ const AllAnnouncements = () => {
       {authType ? (
         <Navbar role={authType} />
       ) : (
-        <header className="fixed top-0 inset-x-0 z-50 bg-court text-court-foreground">
-          <div className="container mx-auto px-4 md:px-6 h-16 flex items-center">
-            <a href="/" className="type-display text-[1.75rem] leading-none">
+        <header className="fixed inset-x-0 top-0 z-50 bg-court-deep text-court-foreground">
+          <div className="shell flex h-16 items-center">
+            <a href="/" className="type-display text-[1.875rem] leading-none focus-visible:outline-line">
               Smart SAC
             </a>
           </div>
         </header>
       )}
-      <PageHeader title="Announcements" description="News from the SAC office, newest first." width="max-w-3xl" />
+      <PageHeader title="Announcements" description="News from the SAC office, newest first." />
 
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-3xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
+      <main id="main" tabIndex={-1} className="shell pb-20 pt-4 focus:outline-none sm:pt-6">
         {query.error ? (
-          <ErrorState title="Couldn't load announcements" error={query.error} onRetry={() => query.refetch()} />
+          <ErrorState title="Couldn’t load announcements" error={query.error} onRetry={() => query.refetch()} />
         ) : !data ? (
           <ListSkeleton rows={3} rowClassName="h-24" />
         ) : data.announcements.length === 0 ? (
           <EmptyState title="No announcements yet">The SAC office posts closures, new equipment and tournaments here.</EmptyState>
         ) : (
           <>
-            <ol className="space-y-8">
+            <ol className="divide-y divide-border">
               {data.announcements.map((ann) => (
-                <li key={ann.id} className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-6">
-                  <time dateTime={ann.createdAt} className="text-sm text-muted-foreground tabular sm:pt-1">
-                    {formatDate(ann.createdAt)}
-                  </time>
-                  <article className="border-l-[3px] border-primary pl-4">
-                    <h2 className="type-heading text-lg">{ann.heading}</h2>
-                    <p className="mt-1 text-muted-foreground max-w-[65ch] whitespace-pre-line">{ann.content}</p>
-                    {ann.footer && <p className="mt-2 text-sm text-muted-foreground">{ann.footer}</p>}
+                <li key={ann.id}>
+                  <article className="grid grid-cols-1 gap-x-10 gap-y-2 py-8 lg:grid-cols-[9rem_minmax(0,26rem)_minmax(0,1fr)]">
+                    <time dateTime={ann.createdAt} className="tabular text-sm font-semibold text-muted-foreground lg:pt-1.5">
+                      {formatDate(ann.createdAt)}
+                    </time>
+                    <h2 className="type-heading text-3xl">{ann.heading}</h2>
+                    <div className="lg:pt-0.5">
+                      <p className="max-w-[62ch] whitespace-pre-line break-words">{ann.content}</p>
+                      {ann.footer && <p className="mt-2 text-sm text-muted-foreground">{ann.footer}</p>}
+                    </div>
                   </article>
                 </li>
               ))}
             </ol>
             {data.totalPages > 1 && (
-              <nav className="mt-10 flex items-center gap-3" aria-label="Pages">
+              <nav className="mt-6 flex items-center gap-3" aria-label="Pages">
                 <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                   Newer
                 </Button>

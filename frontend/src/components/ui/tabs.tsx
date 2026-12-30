@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 const Tabs = TabsPrimitive.Root;
 
+/** Sits on the court band and looks like <Segmented tone="band"> */
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
@@ -12,7 +13,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-10 items-stretch gap-1 border-b border-border text-muted-foreground max-w-full overflow-x-auto",
+      "flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-court-deep p-1",
       className,
     )}
     {...props}
@@ -27,7 +28,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "relative inline-flex items-center justify-center whitespace-nowrap px-3 text-sm font-medium ring-offset-background transition-colors hover:text-foreground after:absolute after:inset-x-3 after:-bottom-px after:h-[3px] after:bg-primary after:opacity-0 data-[state=active]:text-foreground data-[state=active]:after:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+      "min-h-9 whitespace-nowrap rounded-md px-3 text-sm font-semibold text-court-muted transition-colors can:hover:bg-court-rule can:hover:text-court-foreground can:active:translate-y-px data-[state=active]:bg-line data-[state=active]:text-line-foreground can:hover:data-[state=active]:bg-line can:hover:data-[state=active]:text-line-foreground focus-visible:outline-line disabled:cursor-not-allowed disabled:opacity-55",
       className,
     )}
     {...props}
@@ -41,10 +42,7 @@ const TabsContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.Content
     ref={ref}
-    className={cn(
-      "mt-2 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-      className,
-    )}
+    className={className}
     {...props}
   />
 ));

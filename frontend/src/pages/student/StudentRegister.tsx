@@ -41,7 +41,7 @@ const StudentRegister = () => {
       navigate(`/verify-email?email=${encodeURIComponent(result.data.email)}${response.emailDelivered ? "" : "&dev=1"}`);
     } catch (error) {
       setErrors(serverFieldErrors(error));
-      toast.error(error instanceof Error ? error.message : "Couldn't create the account. Try again.");
+      toast.error(error instanceof Error ? error.message : "Couldn’t create the account. Try again.");
     } finally {
       setPending(false);
     }
@@ -50,10 +50,10 @@ const StudentRegister = () => {
   return (
     <AuthLayout wide>
       <div className="space-y-3">
-        <h1 className="type-title text-5xl">Create your account</h1>
-        <p className="text-muted-foreground">Use your @iiita.ac.in email. We'll send a code to confirm it.</p>
+        <h1 className="type-title text-5xl sm:text-6xl">Create your account</h1>
+        <p className="text-muted-foreground">Use your @iiita.ac.in email. We’ll send a code to confirm it.</p>
       </div>
-      <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+      <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="fullname" label="Full name" error={errors.fullname}>
             <Input {...fieldProps("fullname", errors.fullname)} autoComplete="name" value={values.fullname} onChange={set("fullname")} disabled={pending} />
@@ -86,7 +86,7 @@ const StudentRegister = () => {
               disabled={pending}
             />
           </Field>
-          <Field id="roll_no" label="Roll number" error={errors.roll_no} hint="Can't be changed later">
+          <Field id="roll_no" label="Roll number" error={errors.roll_no} hint="Can’t be changed later">
             <Input {...fieldProps("roll_no", errors.roll_no, true)} value={values.roll_no} onChange={set("roll_no")} placeholder="IIT2023001" disabled={pending} />
           </Field>
         </div>
@@ -108,9 +108,9 @@ const StudentRegister = () => {
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Creating account…" : "Create account"}
         </Button>
-        <p className="text-center text-sm">
+        <p className="text-sm">
           Already have an account?{" "}
-          <Link to="/student-login" className="font-medium text-primary hover:underline">
+          <Link to="/student-login" className="text-link">
             Sign in
           </Link>
         </p>

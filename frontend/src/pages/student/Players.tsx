@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Search } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
+import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LoadMore } from "@/components/states";
+import { EmptyState, ErrorState, LoadMore } from "@/components/states";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import { useDebounced } from "@/lib/useDebounced";
@@ -31,7 +31,7 @@ const FindPlayers = () => {
   const sendMessageMutation = useMutation({
     mutationFn: (variables: { receiverId: string; content: string }) => api.post("/users/send-message", variables),
     onSuccess: () => {
-      toast.success("Request sent", { description: "It's in your chat with them." });
+      toast.success("Request sent", { description: "It’s in your chat with them." });
     },
   });
 
@@ -52,79 +52,55 @@ const FindPlayers = () => {
 
       <PageHeader
         title="Find players"
-        description="Students who've added their games. Ratings are out of 5 and set by each player."
-        width="max-w-4xl"
-      />
+        description="Students who’ve added their games. Ratings are out of 5 and set by each player."
+        actions={
+          <SearchInput
+            placeholder="Search by name"
+            aria-label="Search players by name"
+            className="w-full md:w-72"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        }
+      >
+        <Segmented
+          label="Filter by game"
+          tone="band"
+          value={selectedGame}
+          onChange={setSelectedGame}
+          options={[
+            { value: null, label: "All games" },
+            ...allGames.map((game) => ({ value: game, label: <span className="block truncate sentence">{game}</span> })),
+          ]}
+        />
+      </PageHeader>
 
-      <main id="main" tabIndex={-1} className="focus:outline-none container mx-auto max-w-4xl px-4 md:px-6 pt-10 pb-16">
-
-        <div className="space-y-4 mb-6">
-          <div className="relative max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
-            <Input
-              type="search"
-              placeholder="Search by name"
-              aria-label="Search players by name"
-              className="pl-9"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          {allGames.length > 0 && (
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by game">
-              {[null, ...allGames].map((game) => (
-                <button
-                  key={game ?? "all"}
-                  type="button"
-                  aria-pressed={selectedGame === game}
-                  onClick={() => setSelectedGame(game)}
-                  className={cn(
-                    "h-8 px-3 rounded-md border text-sm font-medium transition-colors",
-                    game && "capitalize",
-                    selectedGame === game
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-card text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {game ?? "All games"}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
+      <main id="main" tabIndex={-1} className="shell pb-20 pt-6 focus:outline-none">
         {error ? (
-          <div className="border border-border rounded-lg bg-card p-6">
-            <h2 className="type-heading text-lg">Couldn't load players</h2>
-            <p className="mt-1 text-muted-foreground">Check that you're online, then try again.</p>
-            <Button className="mt-4" onClick={() => refetch()}>
-              Try again
-            </Button>
-          </div>
+          <ErrorState className="mt-4" title="Couldn’t load players" onRetry={() => refetch()} />
         ) : isLoading ? (
-          <div className="space-y-3" aria-label="Loading players">
-            {Array.from({ length: 6 }).map((_, i) => (
+          <div className="grid gap-x-14 gap-y-3 pt-4 lg:grid-cols-2" aria-busy="true" aria-label="Loading players">
+            {Array.from({ length: 10 }).map((_, i) => (
               <Skeleton key={i} className="h-14 w-full" />
             ))}
           </div>
         ) : players.length === 0 ? (
-          <div className="border border-dashed border-border rounded-lg p-6 text-center">
-            {!search && !selectedGame ? (
-              <p className="text-muted-foreground">
-                No other players yet. Add your games on your{" "}
-                <Link to="/student/profile" className="text-primary underline-offset-4 hover:underline">
-                  profile
-                </Link>{" "}
-                so people can find you.
-              </p>
-            ) : (
-              <>
-                <p className="text-muted-foreground">No players match that search.</p>
+          !search && !selectedGame ? (
+            <EmptyState className="mt-4" title="No other players yet">
+              Add your games on your{" "}
+              <Link to="/student/profile" className="text-link">
+                profile
+              </Link>{" "}
+              so people can find you.
+            </EmptyState>
+          ) : (
+            <EmptyState
+              className="mt-4"
+              title="No players match that search."
+              action={
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-3"
                   onClick={() => {
                     setSearchQuery("");
                     setSelectedGame(null);
@@ -132,31 +108,31 @@ const FindPlayers = () => {
                 >
                   Clear filters
                 </Button>
-              </>
-            )}
-          </div>
+              }
+            />
+          )
         ) : (
           <>
-            <ul className="divide-y divide-border border-y border-border">
+            <ul className="grid gap-x-14 lg:grid-cols-2">
               {players.map((player) => {
                 const sending =
                   sendMessageMutation.isPending && sendMessageMutation.variables?.receiverId === player.id;
                 return (
-                  <li key={player.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <li key={player.id} className="flex items-center justify-between gap-4 border-b border-border py-4">
                     <div className="min-w-0">
-                      <p className="font-medium">{player.fullname}</p>
+                      <p className="break-words text-lg font-semibold leading-snug">{player.fullname}</p>
                       {player.games.length > 0 ? (
-                        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                        <ul className="mt-1.5 flex flex-wrap gap-1.5 text-sm">
                           {player.games.map((g) => (
                             <li
                               key={g.game.id}
                               className={cn(
-                                "capitalize",
-                                selectedGame && g.game.name !== selectedGame ? "text-muted-foreground" : "text-foreground"
+                                "flex items-baseline gap-1.5 rounded-md px-2 py-0.5",
+                                g.game.name === selectedGame ? "bg-primary text-primary-foreground" : "bg-muted"
                               )}
                             >
-                              {g.game.name}{" "}
-                              <span className="text-muted-foreground tabular">{g.rating.toFixed(1)}</span>
+                              <span className="sentence">{g.game.name}</span>
+                              <span className="tabular font-semibold">{g.rating.toFixed(1)}</span>
                             </li>
                           ))}
                         </ul>

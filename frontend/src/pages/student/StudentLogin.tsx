@@ -6,6 +6,7 @@ import { api, isApiError } from "@/lib/api";
 import { serverFieldErrors, studentLoginSchema, validate, type FieldErrors } from "@/lib/schemas";
 import AuthLayout from "@/components/AuthLayout";
 import { Field, fieldProps } from "@/components/Field";
+import { FormError } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -38,7 +39,7 @@ const StudentLogin = () => {
         return;
       }
       setErrors(serverFieldErrors(error));
-      setFormError(error instanceof Error ? error.message : "Couldn't sign in. Try again.");
+      setFormError(error instanceof Error ? error.message : "Couldn’t sign in. Try again.");
     } finally {
       setPending(false);
     }
@@ -47,14 +48,12 @@ const StudentLogin = () => {
   return (
     <AuthLayout>
       <div className="space-y-3">
-        <h1 className="type-title text-5xl">Sign in</h1>
+        <h1 className="type-title text-5xl sm:text-6xl">Sign in</h1>
         <p className="text-muted-foreground">Use your @iiita.ac.in email or your username.</p>
       </div>
-      <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+      <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
         {formError && (
-          <p className="border-l-4 border-destructive bg-destructive/10 rounded-r-md px-3 py-2 text-sm" role="alert">
-            {formError}
-          </p>
+          <FormError>{formError}</FormError>
         )}
         <Field id="email" label="Email or username" error={errors.email}>
           <Input
@@ -78,16 +77,16 @@ const StudentLogin = () => {
           />
         </Field>
         <div className="flex justify-end text-sm">
-          <Link to="/forgot-password" className="font-medium text-primary hover:underline">
+          <Link to="/forgot-password" className="text-link">
             Forgot password?
           </Link>
         </div>
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Signing in…" : "Sign in"}
         </Button>
-        <p className="text-center text-sm">
+        <p className="text-sm">
           New to Smart SAC?{" "}
-          <Link to="/student-register" className="font-medium text-primary hover:underline">
+          <Link to="/student-register" className="text-link">
             Create an account
           </Link>
         </p>

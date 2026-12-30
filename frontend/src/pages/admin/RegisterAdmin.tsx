@@ -35,7 +35,7 @@ const RegisterAdmin = () => {
       navigate("/admin/login");
     } catch (error) {
       setErrors(serverFieldErrors(error));
-      toast.error(error instanceof Error ? error.message : "Couldn't set the password.");
+      toast.error(error instanceof Error ? error.message : "Couldn’t set the password.");
     } finally {
       setPending(false);
     }
@@ -44,13 +44,13 @@ const RegisterAdmin = () => {
   return (
     <AuthLayout>
       <div className="space-y-3">
-        <h1 className="type-title text-5xl">Staff account</h1>
+        <h1 className="type-title text-5xl sm:text-6xl">Staff account</h1>
         <p className="text-muted-foreground">
           Create your staff account, or set a new password if you forgot it. Your email must be on the SAC staff list. Your
           name appears on loans and ticket replies.
         </p>
       </div>
-      <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+      <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
         <Field id="name" label="Your name" error={errors.name}>
           <Input {...fieldProps("name", errors.name)} autoComplete="name" value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} disabled={pending} autoFocus />
         </Field>
@@ -84,7 +84,7 @@ const RegisterAdmin = () => {
               value={values.token}
               onChange={(e) => setValues({ ...values, token: e.target.value.replace(/\D/g, "") })}
               placeholder="123456"
-              className="tabular tracking-[0.3em] text-lg"
+              className="tabular"
               disabled={pending}
               autoFocus
             />
@@ -93,9 +93,9 @@ const RegisterAdmin = () => {
         <Button type="submit" className="w-full" disabled={pending}>
           {codeSent ? (pending ? "Saving…" : "Set password") : pending ? "Sending code…" : "Email me a code"}
         </Button>
-        <p className="text-center text-sm">
+        <p className="text-sm">
           Already have one?{" "}
-          <Link to="/admin/login" className="font-medium text-primary hover:underline">
+          <Link to="/admin/login" className="text-link">
             Sign in
           </Link>
         </p>

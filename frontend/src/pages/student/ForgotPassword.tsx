@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 type Step = "email" | "code" | "password";
 
 const copy: Record<Step, { title: string; body: (email: string) => string }> = {
-  email: { title: "Forgot your password?", body: () => "Enter your account email and we'll send a 6-digit reset code." },
+  email: { title: "Forgot your password?", body: () => "Enter your account email and we’ll send a 6-digit reset code." },
   code: { title: "Enter the code", body: (email) => `We sent a code to ${email}. It works for 10 minutes.` },
   password: { title: "Choose a new password", body: () => "This signs you out everywhere else." },
 };
@@ -80,12 +80,12 @@ const ForgotPassword = () => {
         <p className="text-sm text-muted-foreground tabular">
           Step {step === "email" ? 1 : step === "code" ? 2 : 3} of 3
         </p>
-        <h1 className="type-title text-5xl">{copy[step].title}</h1>
+        <h1 className="type-title text-5xl sm:text-6xl">{copy[step].title}</h1>
         <p className="text-muted-foreground">{copy[step].body(email)}</p>
       </div>
 
       {step === "email" && (
-        <form onSubmit={sendCode} className="mt-8 space-y-4" noValidate>
+        <form onSubmit={sendCode} className="mt-8 space-y-5" noValidate>
           <Field id="email" label="Email" error={errors.email}>
             <Input {...fieldProps("email", errors.email)} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
           </Field>
@@ -96,7 +96,7 @@ const ForgotPassword = () => {
       )}
 
       {step === "code" && (
-        <form onSubmit={checkCode} className="mt-8 space-y-4" noValidate>
+        <form onSubmit={checkCode} className="mt-8 space-y-5" noValidate>
           <Field id="token" label="Code" error={errors.token}>
             <Input
               {...fieldProps("token", errors.token)}
@@ -105,7 +105,7 @@ const ForgotPassword = () => {
               maxLength={6}
               value={token}
               onChange={(e) => setToken(e.target.value.replace(/\D/g, ""))}
-              className="tabular tracking-[0.3em] text-lg"
+              className="tabular"
               autoFocus
             />
           </Field>
@@ -119,7 +119,7 @@ const ForgotPassword = () => {
       )}
 
       {step === "password" && (
-        <form onSubmit={reset} className="mt-8 space-y-4" noValidate>
+        <form onSubmit={reset} className="mt-8 space-y-5" noValidate>
           <Field id="newPassword" label="New password" error={errors.newPassword} hint="8+ characters with upper and lower case, a number and one of @ $ ! % * ? &">
             <Input
               {...fieldProps("newPassword", errors.newPassword, true)}
@@ -146,7 +146,7 @@ const ForgotPassword = () => {
       )}
 
       <p className="mt-6 text-sm">
-        <Link to="/student-login" className="text-muted-foreground hover:text-foreground">
+        <Link to="/student-login" className="text-link">
           Back to sign in
         </Link>
       </p>

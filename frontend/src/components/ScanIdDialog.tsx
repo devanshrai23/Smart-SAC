@@ -48,10 +48,10 @@ export const ScanIdDialog = ({ open, onOpenChange, onRollNo }: Props) => {
         const name = error instanceof Error ? error.name : "";
         setProblem(
           name === "NotAllowedError"
-            ? "Camera access is blocked. Allow it in the browser's site settings, or type the roll number."
+            ? "Camera access is blocked. Allow it in the browser’s site settings, or type the roll number."
             : name === "NotFoundError"
               ? "No camera found on this computer. Type the roll number instead."
-              : "The camera couldn't start. Type the roll number instead."
+              : "The camera couldn’t start. Type the roll number instead."
         );
       }
     })();
@@ -70,15 +70,15 @@ export const ScanIdDialog = ({ open, onOpenChange, onRollNo }: Props) => {
           <DialogDescription>Hold the barcode or QR code on the card up to the camera.</DialogDescription>
         </DialogHeader>
         {problem ? (
-          <p className="border-l-4 border-destructive bg-destructive/10 rounded-r-md px-3 py-2 text-sm" role="alert">
+          <p className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm" role="alert">
             {problem}
           </p>
         ) : (
-          <div className="overflow-hidden rounded-md bg-black aspect-video">
+          <div className="aspect-video overflow-hidden rounded-lg bg-court-deep">
             <video ref={videoRef} className="h-full w-full object-cover" muted playsInline aria-label="Camera preview" />
           </div>
         )}
-        {lastText && <p className="text-sm text-muted-foreground">Read “{lastText}”, which doesn't look like a roll number. Try again or type it.</p>}
+        {lastText && <p className="text-sm text-muted-foreground">Read “{lastText}”, which doesn’t look like a roll number. Try again or type it.</p>}
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           Type it instead
         </Button>

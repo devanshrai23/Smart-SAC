@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
-import { timeAgo } from "@/lib/format";
 import { usePagedList } from "@/lib/usePagedList";
 import { brokenTicketSchema, requestTicketSchema, serverFieldErrors, validate, type FieldErrors } from "@/lib/schemas";
 import type { StudentDashboard, Ticket } from "@/lib/types";
@@ -12,7 +12,9 @@ import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { Field, fieldProps } from "@/components/Field";
 import { EmptyState, ErrorState, ListSkeleton, LoadMore } from "@/components/states";
-import { TicketReplyForm, TicketStatusLabel, TicketTimeline } from "@/components/TicketTimeline";
+import { TicketRow } from "@/components/TicketRow";
+import { TicketStatusLabel } from "@/components/StatusTag";
+import { TicketReplyForm, TicketTimeline } from "@/components/TicketTimeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -104,19 +106,19 @@ const TicketsPage = () => {
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      <PageHeader title="Tickets" description="Tell the SAC desk when something's broken or missing, and follow their replies here." width="max-w-5xl" />
-
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-5xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="mb-8">
+      <Tabs value={tab} onValueChange={setTab}>
+        <PageHeader title="Tickets" description="Tell the SAC desk when something’s broken or missing, and follow their replies here.">
+          <TabsList>
             <TabsTrigger value="mine">Your tickets</TabsTrigger>
             <TabsTrigger value="report">Report broken</TabsTrigger>
             <TabsTrigger value="request">Request new</TabsTrigger>
           </TabsList>
+        </PageHeader>
 
+        <main id="main" tabIndex={-1} className="shell pb-20 pt-10 focus:outline-none">
           <TabsContent value="mine">
             {tickets.error ? (
-              <ErrorState title="Couldn't load your tickets" error={tickets.error} onRetry={() => tickets.refetch()} />
+              <ErrorState title="Couldn’t load your tickets" error={tickets.error} onRetry={() => tickets.refetch()} />
             ) : tickets.isLoading ? (
               <ListSkeleton rows={3} rowClassName="h-16" />
             ) : list.length === 0 ? (
@@ -128,52 +130,36 @@ const TicketsPage = () => {
                   </Button>
                 }
               >
-                When you report a problem or ask for new equipment, it shows up here with the desk's replies.
+                When you report a problem or ask for new equipment, it shows up here with the desk’s replies.
               </EmptyState>
             ) : (
-              <div className="grid gap-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
-                <div className="self-start">
+              <div className={cn("grid grid-cols-1 gap-x-14 gap-y-8", selectedId && "lg:grid-cols-[22rem_minmax(0,1fr)]")}>
+                <div className={cn("self-start", selectedId && "hidden lg:block")}>
+                  {!selectedId && <p className="mb-4 text-muted-foreground">Pick a ticket to see its history and reply.</p>}
                   <ul className="divide-y divide-border border-y border-border" aria-label="Your tickets">
                     {list.map((t) => (
-                      <li key={t.id}>
-                        <button
-                          type="button"
-                          onClick={() => openTicket(t.id)}
-                          aria-current={selectedId === t.id ? "true" : undefined}
-                          className={cn(
-                            "w-full text-left px-3 py-3 border-l-[3px] transition-colors hover:bg-accent",
-                            selectedId === t.id ? "border-primary bg-accent" : "border-transparent"
-                          )}
-                        >
-                          <span className="block font-medium leading-snug">{t.heading}</span>
-                          <span className="mt-1 flex items-center justify-between gap-3">
-                            <TicketStatusLabel status={t.status} />
-                            <span className="text-xs text-muted-foreground">
-                              {t.replies ? `${t.replies} ${t.replies === 1 ? "reply" : "replies"}, ` : ""}
-                              {timeAgo(t.updatedAt)}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
+                      <TicketRow key={t.id} ticket={t} detail={<span className="inline-block sentence">{t.equipment?.name ?? t.requestedItem}</span>} selected={selectedId === t.id} wide={!selectedId} onOpen={() => openTicket(t.id)} />
                     ))}
                   </ul>
                   <LoadMore list={tickets} />
                 </div>
 
-                <section aria-live="polite" className="min-w-0">
-                  {!selectedId ? (
-                    <p className="text-muted-foreground">Pick a ticket to see its history and reply.</p>
-                  ) : selected.isLoading ? (
+                <section aria-live="polite" className={cn("min-w-0", !selectedId && "hidden")}>
+                  <Button variant="link" className="mb-4 px-0 lg:hidden" onClick={() => openTicket(null)}>
+                    <ArrowLeft />
+                    Your tickets
+                  </Button>
+                  {selected.isLoading ? (
                     <ListSkeleton rows={3} />
                   ) : selected.error || !ticket ? (
-                    <ErrorState title="Couldn't open that ticket" error={selected.error} onRetry={() => selected.refetch()} />
+                    <ErrorState title="Couldn’t open that ticket" error={selected.error} onRetry={() => selected.refetch()} />
                   ) : (
                     <article className="space-y-6">
                       <header>
-                        <h2 className="type-heading text-2xl">{ticket.heading}</h2>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                        <h2 className="type-heading break-words text-4xl">{ticket.heading}</h2>
+                        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
                           <TicketStatusLabel status={ticket.status} />
-                          <span className="capitalize">
+                          <span className="inline-block sentence">
                             {ticket.kind === "broken" ? ticket.equipment?.name ?? "Removed item" : `Request: ${ticket.requestedItem} (${ticket.requestedGame})`}
                           </span>
                         </p>
@@ -195,19 +181,19 @@ const TicketsPage = () => {
             <form onSubmit={submitBroken} className="space-y-6 max-w-2xl" noValidate>
               <Field id="equipmentId" label="Equipment" error={brokenErrors.equipmentId}>
                 <Select value={broken.equipmentId} onValueChange={(v) => setBroken({ ...broken, equipmentId: v })}>
-                  <SelectTrigger {...fieldProps("equipmentId", brokenErrors.equipmentId)} className="[&>span]:first-letter:uppercase">
+                  <SelectTrigger {...fieldProps("equipmentId", brokenErrors.equipmentId)}>
                     <SelectValue placeholder={equipment.isLoading ? "Loading…" : "Choose the item"} />
                   </SelectTrigger>
                   <SelectContent>
                     {(equipment.data?.equipment ?? []).map((item) => (
-                      <SelectItem key={item.id} value={item.id} className="capitalize">
+                      <SelectItem key={item.id} value={item.id}>
                         {item.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </Field>
-              <Field id="heading" label="What's wrong" error={brokenErrors.heading}>
+              <Field id="heading" label="What’s wrong" error={brokenErrors.heading}>
                 <Input {...fieldProps("heading", brokenErrors.heading)} value={broken.heading} onChange={(e) => setBroken({ ...broken, heading: e.target.value })} placeholder="Cue tip has come off" />
               </Field>
               <Field id="content" label="Details" error={brokenErrors.content}>
@@ -235,7 +221,7 @@ const TicketsPage = () => {
                   <Input {...fieldProps("equipment", requestErrors.equipment)} value={request.equipment} onChange={(e) => setRequest({ ...request, equipment: e.target.value })} placeholder="Leather ball" />
                 </Field>
               </div>
-              <Field id="request-heading" label="Why it's needed" error={requestErrors.heading}>
+              <Field id="request-heading" label="Why it’s needed" error={requestErrors.heading}>
                 <Input
                   {...fieldProps("request-heading", requestErrors.heading)}
                   value={request.heading}
@@ -257,8 +243,8 @@ const TicketsPage = () => {
               </Button>
             </form>
           </TabsContent>
-        </Tabs>
-      </main>
+        </main>
+      </Tabs>
     </div>
   );
 };

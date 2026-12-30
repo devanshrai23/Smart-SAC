@@ -127,7 +127,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = useCallback(
     async (kind: AccountKind, credentials: { email: string; password: string }) => {
       await api.post(kind === "student" ? "/users/login" : "/admin/login", credentials);
-      if (!(await tryKind(kind))) throw new Error("Signed in, but couldn't load your account. Refresh the page.");
+      if (!(await tryKind(kind))) throw new Error("Signed in, but couldn’t load your account. Refresh the page.");
       const next = new URLSearchParams(locationRef.current.search).get("next");
       const home = kind === "student" ? "/student/dashboard" : "/admin/dashboard";
       // Only follow same-app paths for the right kind of account
@@ -150,7 +150,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // A 401 means the session already ended. Otherwise the httpOnly cookies still work, and the next
         // person at this computer would be signed in as this account, so stay signed in and say so.
         if (!(isApiError(error) && error.status === 401)) {
-          toast.error("Couldn't sign out. Check the connection and try again.");
+          toast.error("Couldn’t sign out. Check the connection and try again.");
           return;
         }
       }

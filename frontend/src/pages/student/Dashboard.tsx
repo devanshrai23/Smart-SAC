@@ -2,10 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
-import { formatClock, formatDayClock, formatHour } from "@/lib/format";
+import { formatClock, formatDayClock, formatDue, formatHour } from "@/lib/format";
 import { RESERVATION_MINUTES, SAC_CLOSE_HOUR, SAC_OPEN_HOUR } from "@/lib/policy";
 import { closesAt, untilClosing } from "@/lib/time";
 import type { CurrentStudent, Player, StudentDashboard as DashboardData, StudentEquipmentItem } from "@/lib/types";
@@ -15,7 +14,8 @@ import PageHeader from "@/components/PageHeader";
 import { EquipmentRack } from "@/components/EquipmentRegister";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -28,23 +28,27 @@ const greeting = () => {
   return "Good evening";
 };
 
-const SectionHeading = ({ id, children, action }: { id: string; children: string; action?: ReactNode }) => (
-  <div className="flex items-baseline justify-between gap-4 mb-3">
-    <h2 id={id} className="type-heading text-xl">
-      {children}
-    </h2>
-    {action}
-  </div>
-);
-
 const TextLink = ({ to, children }: { to: string; children: ReactNode }) => (
-  <Link to={to} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+  <Link to={to} className="text-link whitespace-nowrap text-sm">
     {children}
   </Link>
 );
 
-// Free first, then out, then broken, so the rack reads like the board at the desk
-const rackOrder = { available: 0, in_use: 1, broken: 2 } as const;
+/** Something about this student that matters before anything else, on the court band */
+const Standing = ({ tone, title, children }: { tone: "yours" | "stop" | "closed"; title: string; children: ReactNode }) => (
+  <div
+    role="status"
+    className={cn(
+      "max-w-xl rounded-lg px-4 py-3",
+      tone === "yours" && "bg-line text-line-foreground",
+      tone === "stop" && "bg-destructive text-destructive-foreground",
+      tone === "closed" && "bg-court-deep text-court-foreground"
+    )}
+  >
+    <p className="text-lg font-semibold leading-snug sentence">{title}</p>
+    <p className="tabular text-sm">{children}</p>
+  </div>
+);
 
 const StudentDashboard = () => {
   const { user } = useAuth();
@@ -97,7 +101,7 @@ const StudentDashboard = () => {
 
   const sendMessage = useMutation({
     mutationFn: (variables: { receiverId: string; content: string }) => api.post("/users/send-message", variables),
-    onSuccess: () => toast.success("Request sent", { description: "It's in your chat with them." }),
+    onSuccess: () => toast.success("Request sent", { description: "It’s in your chat with them." }),
   });
 
   const data = dashboard.data;
@@ -111,7 +115,9 @@ const StudentDashboard = () => {
   const visibleEquipment = equipment
     .filter((e) => filter === "all" || isFree(e))
     .filter((e) => !search || e.name.toLowerCase().includes(search))
-    .sort((a, b) => rackOrder[a.status] - rackOrder[b.status]);
+    // Every piece keeps its place on the rack, whatever its state
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const yours = equipment.filter((e) => e.borrowedByMe || e.reservation?.mine);
   const standing = data?.standing;
   const closed = !closesAt();
   const bookings = me.data?.roomBookings ?? [];
@@ -126,76 +132,73 @@ const StudentDashboard = () => {
         description={
           data
             ? equipment.length === 0
-              ? "The desk hasn't added any equipment yet."
+              ? "The desk hasn’t added any equipment yet."
               : availableCount === 0
                 ? "Everything at the SAC is out right now."
                 : `${availableCount} of ${equipment.length} items are free at the SAC right now.`
-            : undefined
+            : dashboard.isLoading
+              ? "Checking what’s free…"
+              : undefined
         }
-      />
-
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-6xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        {standing?.blocked && (
-          <div className="mb-8 border-l-4 border-destructive bg-destructive/10 rounded-r-md px-4 py-3 max-w-3xl" role="status">
-            <p className="font-medium">You can't reserve or borrow right now</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">{standing.message}</p>
+      >
+        {(standing?.blocked || closed || yours.length > 0) && (
+          <div className="flex flex-wrap gap-3">
+            {yours.map((e) => (
+              <Standing key={e.id} tone={e.overdue ? "stop" : "yours"} title={e.name}>
+                {e.reservation?.mine
+                  ? `Held for you. Collect it by ${formatClock(e.reservation.until)}.`
+                  : `You have it.${e.dueAt ? ` ${formatDue(e.dueAt)}.` : ""}`}
+              </Standing>
+            ))}
+            {standing?.blocked && (
+              <Standing tone="stop" title="You can’t reserve or borrow right now">
+                {standing.message}
+              </Standing>
+            )}
+            {closed && (
+              <Standing tone="closed" title="The SAC is closed">
+                You can reserve between {formatHour(SAC_OPEN_HOUR)} and {formatHour(SAC_CLOSE_HOUR)}.
+              </Standing>
+            )}
           </div>
         )}
+      </PageHeader>
 
-        {closed && (
-          <div className="mb-8 border-l-4 border-line bg-card rounded-r-md px-4 py-3 max-w-3xl" role="status">
-            <p className="font-medium">The SAC is closed</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              You can reserve between {formatHour(SAC_OPEN_HOUR)} and {formatHour(SAC_CLOSE_HOUR)}.
-            </p>
-          </div>
-        )}
-
+      <main id="main" tabIndex={-1} className="shell pb-20 pt-10 focus:outline-none">
         {dashboard.error ? (
-          <ErrorState title="Couldn't load your dashboard" error={dashboard.error} onRetry={() => dashboard.refetch()} />
+          <ErrorState title="Couldn’t load your dashboard" error={dashboard.error} onRetry={() => dashboard.refetch()} />
         ) : (
-          <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_18rem]">
-            <div className="space-y-12 min-w-0">
+          <div className="grid grid-cols-1 gap-x-14 gap-y-14 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="min-w-0 space-y-16">
               <section aria-labelledby="equipment-heading">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-4">
-                  <h2 id="equipment-heading" className="type-heading text-xl">
+                <div className="mb-7 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <h2 id="equipment-heading" className="type-heading text-3xl">
                     Equipment
                   </h2>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <div className="relative">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
-                      <Input
-                        type="search"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search equipment"
-                        aria-label="Search equipment"
-                        className="h-9 pl-9 sm:w-52"
-                      />
-                    </div>
-                    <div className="inline-flex rounded-md border border-border p-0.5 bg-card w-fit" role="group" aria-label="Show">
-                      {(["all", "available"] as const).map((value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={filter === value}
-                          onClick={() => setFilter(value)}
-                          className={cn(
-                            "h-8 px-3 rounded-[calc(var(--radius)-2px)] text-sm font-medium transition-colors tabular",
-                            filter === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {value === "available" ? `Free only (${availableCount})` : `All (${equipment.length})`}
-                        </button>
-                      ))}
-                    </div>
+                    <SearchInput
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Search equipment"
+                      aria-label="Search equipment"
+                      className="sm:w-52"
+                    />
+                    <Segmented
+                      label="Show"
+                      value={filter}
+                      onChange={setFilter}
+                      options={[
+                        { value: "all", label: data ? `All (${equipment.length})` : "All" },
+                        { value: "available", label: data ? `Free only (${availableCount})` : "Free only" },
+                      ]}
+                    />
                   </div>
                 </div>
 
                 {dashboard.isLoading ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-busy="true" aria-label="Loading equipment">
-                    {Array.from({ length: 6 }).map((_, i) => (
-                      <Skeleton key={i} className="h-28 w-full" />
+                  <div className="flex flex-wrap gap-x-7 gap-y-9" aria-busy="true" aria-label="Loading equipment">
+                    {[4, 2, 2, 3, 2, 2, 2, 2].map((pieces, i) => (
+                      <Skeleton key={i} className="h-[10.4rem] max-w-full" style={{ width: `${pieces * 7.25 - 0.5}rem` }} />
                     ))}
                   </div>
                 ) : equipment.length === 0 ? (
@@ -227,29 +230,32 @@ const StudentDashboard = () => {
                       </Button>
                     }
                   >
-                    <Link to="/student/busy-times" className="text-primary underline-offset-4 hover:underline">
+                    <Link to="/student/busy-times" className="text-link">
                       Busy times
                     </Link>{" "}
                     shows when items usually come back.
                   </EmptyState>
                 )}
 
-                <p className="mt-4 text-sm text-muted-foreground">
+                <p className="mt-8 max-w-[70ch] text-sm text-muted-foreground">
                   Reserve a free item to hold it for {RESERVATION_MINUTES} minutes, then collect it from the SAC desk. You can hold one item at a
-                  time, and the same item again after an hour if you didn't collect it.
+                  time, and the same item again after an hour if you didn’t collect it.
                 </p>
               </section>
 
               <section aria-labelledby="players-heading">
-                <SectionHeading id="players-heading" action={<TextLink to="/student/players">All players</TextLink>}>
-                  Find someone to play with
-                </SectionHeading>
+                <div className="mb-4 flex items-baseline justify-between gap-4">
+                  <h2 id="players-heading" className="type-heading text-2xl">
+                    Find someone to play with
+                  </h2>
+                  <TextLink to="/student/players">All players</TextLink>
+                </div>
                 {players.isLoading ? (
                   <ListSkeleton rows={3} />
                 ) : (players.data ?? []).length === 0 ? (
                   <p className="text-muted-foreground">
                     No other players yet. Add your games on your{" "}
-                    <Link to="/student/profile" className="text-primary underline-offset-4 hover:underline">
+                    <Link to="/student/profile" className="text-link">
                       profile
                     </Link>{" "}
                     so people can find you.
@@ -260,10 +266,10 @@ const StudentDashboard = () => {
                       const games = player.games.map((g) => g.game.name);
                       const sending = sendMessage.isPending && sendMessage.variables?.receiverId === player.id;
                       return (
-                        <li key={player.id} className="flex items-center justify-between gap-4 py-3">
-                          <div className="min-w-0">
-                            <p className="font-medium truncate">{player.fullname}</p>
-                            <p className={cn("text-sm text-muted-foreground truncate", games.length > 0 && "capitalize")}>
+                        <li key={player.id} className="flex items-center gap-4 py-3">
+                          <div className="min-w-0 flex-1 sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-baseline sm:gap-4">
+                            <p className="truncate font-semibold">{player.fullname}</p>
+                            <p className={cn("truncate text-sm text-muted-foreground", games.length > 0 && "sentence")}>
                               {games.length > 0 ? games.join(", ") : "No games added yet"}
                             </p>
                           </div>
@@ -288,11 +294,14 @@ const StudentDashboard = () => {
               </section>
             </div>
 
-            <aside className="space-y-10" aria-label="Your SAC">
+            <aside className="space-y-12" aria-label="Your SAC">
               <section aria-labelledby="bookings-heading">
-                <SectionHeading id="bookings-heading" action={<TextLink to="/student/rooms">Book a room</TextLink>}>
-                  Your rooms
-                </SectionHeading>
+                <div className="mb-4 flex items-baseline justify-between gap-4">
+                  <h2 id="bookings-heading" className="type-heading text-2xl">
+                    Your rooms
+                  </h2>
+                  <TextLink to="/student/rooms">Book a room</TextLink>
+                </div>
                 {me.isLoading ? (
                   <Skeleton className="h-16 w-full" />
                 ) : bookings.length === 0 ? (
@@ -300,9 +309,9 @@ const StudentDashboard = () => {
                 ) : (
                   <ul className="space-y-3">
                     {bookings.map((b) => (
-                      <li key={b.id} className="border-l-[3px] border-line pl-3">
-                        <p className="font-medium leading-snug">{b.room.name}</p>
-                        <p className="text-sm text-muted-foreground tabular">
+                      <li key={b.id} className="rounded-lg bg-line px-4 py-3 text-line-foreground">
+                        <p className="font-semibold leading-snug">{b.room.name}</p>
+                        <p className="tabular text-sm">
                           {formatDayClock(b.startsAt)} to {formatClock(b.endsAt)}
                         </p>
                       </li>
@@ -312,20 +321,23 @@ const StudentDashboard = () => {
               </section>
 
               <section aria-labelledby="announcements-heading">
-                <SectionHeading id="announcements-heading" action={<TextLink to="/announcements">All</TextLink>}>
-                  Announcements
-                </SectionHeading>
+                <div className="mb-4 flex items-baseline justify-between gap-4">
+                  <h2 id="announcements-heading" className="type-heading text-2xl">
+                    Announcements
+                  </h2>
+                  <TextLink to="/announcements">All</TextLink>
+                </div>
                 {dashboard.isLoading ? (
                   <Skeleton className="h-24 w-full" />
                 ) : announcements.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No announcements right now.</p>
                 ) : (
-                  <ul className="space-y-5">
+                  <ul className="divide-y divide-border border-t border-border">
                     {announcements.map((ann) => (
-                      <li key={ann.id} className="border-l-[3px] border-primary pl-3">
-                        <p className="font-medium leading-snug">{ann.heading}</p>
-                        <p className="mt-1 text-sm text-muted-foreground">{ann.content}</p>
-                        {ann.footer && <p className="mt-1 text-xs text-muted-foreground">{ann.footer}</p>}
+                      <li key={ann.id} className="py-4">
+                        <p className="break-words font-semibold leading-snug">{ann.heading}</p>
+                        <p className="mt-1 line-clamp-6 break-words text-sm text-muted-foreground">{ann.content}</p>
+                        {ann.footer && <p className="mt-1 break-words text-sm text-muted-foreground">{ann.footer}</p>}
                       </li>
                     ))}
                   </ul>
@@ -333,13 +345,23 @@ const StudentDashboard = () => {
               </section>
 
               <section aria-labelledby="tickets-heading">
-                <SectionHeading id="tickets-heading">Tickets</SectionHeading>
-                <p className="text-sm text-muted-foreground">
-                  {openTickets === 0 ? "You have no open tickets." : `You have ${openTickets} open ${openTickets === 1 ? "ticket" : "tickets"}.`}
-                </p>
-                <Button asChild variant="outline" size="sm" className="mt-3">
-                  <Link to="/student/tickets">{openTickets > 0 ? "See your tickets" : "Report broken equipment"}</Link>
-                </Button>
+                <div className="mb-4 flex items-baseline justify-between gap-4">
+                  <h2 id="tickets-heading" className="type-heading text-2xl">
+                    Tickets
+                  </h2>
+                </div>
+                {dashboard.isLoading ? (
+                  <Skeleton className="h-16 w-full" />
+                ) : (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      {openTickets === 0 ? "You have no open tickets." : `You have ${openTickets} open ${openTickets === 1 ? "ticket" : "tickets"}.`}
+                    </p>
+                    <Button asChild variant="outline" size="sm" className="mt-3">
+                      <Link to="/student/tickets">{openTickets > 0 ? "See your tickets" : "Report broken equipment"}</Link>
+                    </Button>
+                  </>
+                )}
               </section>
             </aside>
           </div>

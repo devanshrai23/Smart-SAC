@@ -1,16 +1,15 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
 import { api, qs } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import { formatClock, formatDayClock, normalizeStatus } from "@/lib/format";
 import type { EquipmentStatus, HistoryEntry, Paged } from "@/lib/types";
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
-import { EquipmentStatusLabel } from "@/components/EquipmentRegister";
+import { EquipmentStatusLabel } from "@/components/StatusTag";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface OverviewItem {
@@ -25,12 +24,12 @@ const HistoryRow = ({ entry }: { entry: HistoryEntry }) => {
   const status = normalizeStatus(entry.status);
   const who = entry.student ? `${entry.student.name} (${entry.student.rollNo})` : entry.rollNo;
   return (
-    <li className="grid grid-cols-[9rem_5.5rem_minmax(0,1fr)] gap-4 py-3 text-sm">
-      <time dateTime={entry.changedAt} className="text-muted-foreground tabular">
+    <li className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-0.5 py-2.5 sm:grid-cols-[5rem_10rem_minmax(0,1fr)]">
+      <EquipmentStatusLabel status={status} />
+      <time dateTime={entry.changedAt} className="tabular text-sm text-muted-foreground">
         {formatDayClock(entry.changedAt)}
       </time>
-      <EquipmentStatusLabel status={status} />
-      <span className="min-w-0">
+      <span className="col-start-2 min-w-0 break-words sm:col-start-auto">
         {status === "in_use" ? (
           <>
             {who ?? "Unknown student"}
@@ -56,7 +55,7 @@ const FullHistory = ({ item, onClose }: { item: OverviewItem; onClose: () => voi
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="capitalize">{item.name}</DialogTitle>
+          <DialogTitle className="sentence">{item.name}</DialogTitle>
           <DialogDescription>Every status change, newest first. History is kept for 90 days.</DialogDescription>
         </DialogHeader>
         {history.error ? (
@@ -65,7 +64,7 @@ const FullHistory = ({ item, onClose }: { item: OverviewItem; onClose: () => voi
           <ListSkeleton rows={5} rowClassName="h-8" />
         ) : (
           <>
-            <ol className="divide-y divide-border border-y border-border max-h-[60vh] overflow-y-auto">
+            <ol className="max-h-[60vh] divide-y divide-border overflow-y-auto border-y border-border">
               {history.data.history.map((entry) => (
                 <HistoryRow key={entry.id} entry={entry} />
               ))}
@@ -101,40 +100,39 @@ const EquipmentHistoryPage = () => {
   return (
     <div className="min-h-screen bg-background">
       <Navbar role="admin" />
-      <PageHeader title="History" description="Every status change for each item, who had it, and which staff member made the change." width="max-w-4xl" />
+      <PageHeader
+        title="History"
+        description="Every status change for each item, who had it, and which staff member made the change."
+        actions={<SearchInput placeholder="Search equipment" aria-label="Search equipment" className="w-full md:w-72" value={search} onChange={(e) => setSearch(e.target.value)} />}
+      />
 
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-4xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        <div className="relative max-w-sm mb-10">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
-          <Input type="search" placeholder="Search equipment" aria-label="Search equipment" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
-        </div>
-
+      <main id="main" tabIndex={-1} className="shell pb-20 focus:outline-none">
         {overview.error ? (
-          <ErrorState title="Couldn't load history" error={overview.error} onRetry={() => overview.refetch()} />
+          <ErrorState className="mt-10" title="Couldn’t load history" error={overview.error} onRetry={() => overview.refetch()} />
         ) : overview.isLoading ? (
-          <ListSkeleton rows={4} rowClassName="h-28" />
+          <ListSkeleton rows={4} rowClassName="h-28" className="pt-10" />
         ) : items.length === 0 ? (
-          <EmptyState title={term ? `No equipment matches “${search.trim()}”` : "No equipment yet"}>
+          <EmptyState className="mt-10" title={term ? `No equipment matches “${search.trim()}”` : "No equipment yet"}>
             {term ? "Check the spelling or clear the search." : "History appears here once items are added and lent."}
           </EmptyState>
         ) : (
-          <div className="space-y-12">
+          <div>
             {items.map((item) => (
-              <section key={item.id} aria-labelledby={`history-${item.id}`}>
-                <div className="flex items-baseline justify-between gap-4 mb-2">
-                  <h2 id={`history-${item.id}`} className="type-heading text-xl capitalize">
+              <section key={item.id} aria-labelledby={`history-${item.id}`} className="part">
+                <div className="flex items-baseline justify-between gap-4 lg:flex-col lg:justify-start lg:gap-2">
+                  <h2 id={`history-${item.id}`} className="type-heading text-3xl sentence">
                     {item.name}
                   </h2>
                   {item.total > item.history.length && (
-                    <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setOpen(item)}>
+                    <Button variant="link" size="sm" className="h-auto p-0 underline" onClick={() => setOpen(item)}>
                       All {item.total} changes
                     </Button>
                   )}
                 </div>
                 {item.history.length === 0 ? (
-                  <p className="text-sm text-muted-foreground border-y border-border py-3">No changes recorded yet.</p>
+                  <p className="text-muted-foreground lg:pt-1">No changes recorded yet.</p>
                 ) : (
-                  <ol className="divide-y divide-border border-y border-border">
+                  <ol className="min-w-0 divide-y divide-border lg:-mt-2">
                     {item.history.map((entry) => (
                       <HistoryRow key={entry.id} entry={entry} />
                     ))}

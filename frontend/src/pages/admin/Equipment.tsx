@@ -7,9 +7,9 @@ import { formatDue } from "@/lib/format";
 import type { EquipmentStatus, StaffEquipmentItem } from "@/lib/types";
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
-import { EquipmentStatusLabel } from "@/components/EquipmentRegister";
+import { EquipmentStatusLabel } from "@/components/StatusTag";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
@@ -47,12 +47,12 @@ const Confirm = ({
     <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle className="first-letter:uppercase">{title}</AlertDialogTitle>
+        <AlertDialogTitle className="sentence">{title}</AlertDialogTitle>
         <AlertDialogDescription>{description}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Keep it</AlertDialogCancel>
-        <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={onConfirm}>
+        <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={onConfirm}>
           {action}
         </AlertDialogAction>
       </AlertDialogFooter>
@@ -73,21 +73,21 @@ const AddItemForm = ({ gameId, gameName }: { gameId: string; gameName: string })
       queryClient.invalidateQueries({ queryKey: qk.staffGames });
       queryClient.invalidateQueries({ queryKey: qk.staffEquipment });
     },
-    onError: (e) => setError(isApiError(e) ? e.fieldErrors.name ?? e.message : "Couldn't add it."),
+    onError: (e) => setError(isApiError(e) ? e.fieldErrors.name ?? e.message : "Couldn’t add it."),
     meta: { silent: true },
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return setError("Type the item's name");
+    if (!name.trim()) return setError("Type the item’s name");
     add.mutate();
   };
   const id = `add-item-${gameId}`;
   return (
-    <form onSubmit={submit} className="mt-3 flex flex-col gap-1">
+    <form onSubmit={submit} className="mt-4 flex flex-col gap-1">
       <label htmlFor={id} className="sr-only">
         New {gameName} item
       </label>
-      <div className="flex gap-2 max-w-md">
+      <div className="flex max-w-md gap-2">
         <Input
           id={id}
           value={name}
@@ -131,7 +131,7 @@ const EquipmentPage = () => {
       setNewGame("");
       setGameError(null);
     },
-    onError: (e) => setGameError(isApiError(e) ? e.fieldErrors.name ?? e.message : "Couldn't add the game."),
+    onError: (e) => setGameError(isApiError(e) ? e.fieldErrors.name ?? e.message : "Couldn’t add the game."),
     onSettled: refresh,
     meta: { silent: true },
   });
@@ -170,20 +170,22 @@ const EquipmentPage = () => {
     const item = details.get(id);
     const status = item?.status ?? "available";
     return (
-      <li key={id} id={`item-${id}`} className={cn("flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between", item?.overdue && "border-l-4 !border-l-destructive pl-3")}>
+      <li
+        key={id}
+        id={`item-${id}`}
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 target:bg-line/20 md:grid-cols-[minmax(0,1fr)_6rem_auto]"
+      >
         <div className="min-w-0">
-          <p className="font-medium capitalize">{name}</p>
-          <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-3">
-            <EquipmentStatusLabel status={status} reserved={Boolean(item?.reservation)} />
-            {item?.status === "in_use" && (
-              <span>
-                {item.holder?.name ?? item.holder?.rollNo}
-                {item.dueAt && <span className={cn("tabular", item.overdue && "text-destructive")}>, {formatDue(item.dueAt)}</span>}
-              </span>
-            )}
-          </p>
+          <p className="break-words font-semibold sentence">{name}</p>
+          {item?.status === "in_use" && (
+            <p className="text-sm text-muted-foreground">
+              {item.holder?.name ?? item.holder?.rollNo}
+              {item.dueAt && <span className={cn("tabular", item.overdue && "font-semibold text-destructive")}>, {formatDue(item.dueAt)}</span>}
+            </p>
+          )}
         </div>
-        <div className="flex gap-2 shrink-0">
+        <EquipmentStatusLabel status={status} reserved={Boolean(item?.reservation)} />
+        <div className="col-span-2 -ml-3 flex flex-wrap justify-end gap-1 md:col-span-1 md:ml-0 md:w-[20.5rem]">
           {status === "in_use" && (
             <Button size="sm" variant="outline" disabled={busy(id)} onClick={() => markReturned.mutate(id)}>
               Mark returned
@@ -206,12 +208,12 @@ const EquipmentPage = () => {
           )}
           <Confirm
             trigger={
-              <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={status === "in_use" || busy(id)} title={status === "in_use" ? "Mark it returned first" : undefined}>
+              <Button size="sm" variant="ghost" className="text-muted-foreground can:hover:text-destructive" disabled={status === "in_use" || busy(id)} title={status === "in_use" ? "Mark it returned first" : undefined}>
                 Remove
               </Button>
             }
             title={`Remove the ${name}?`}
-            description="It disappears from the rack and its history is deleted. This can't be undone."
+            description="It disappears from the rack and its history is deleted. This can’t be undone."
             action="Remove item"
             onConfirm={() => removeItem.mutate(id)}
           />
@@ -223,87 +225,95 @@ const EquipmentPage = () => {
   return (
     <div className="min-h-screen bg-background">
       <Navbar role="admin" />
-      <PageHeader title="Equipment" description="Games, the items for each, and what condition they're in." width="max-w-4xl" />
-
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-4xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
+      <PageHeader title="Equipment" description="Games, the items for each, and what condition they’re in.">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!newGame.trim()) return setGameError("Type the game's name");
+            if (!newGame.trim()) return setGameError("Type the game’s name");
             addGame.mutate(newGame.trim());
           }}
-          className="mb-12"
         >
-          <label htmlFor="new-game" className="text-sm font-medium">
+          <label htmlFor="new-game" className="text-sm font-semibold">
             Add a game
           </label>
-          <div className="mt-2 flex gap-2 max-w-md">
+          <div className="mt-2 flex max-w-md gap-2">
             <Input
               id="new-game"
               value={newGame}
               onChange={(e) => setNewGame(e.target.value)}
               placeholder="Table tennis"
               maxLength={40}
+              className="text-foreground"
               aria-invalid={gameError ? true : undefined}
               aria-describedby={gameError ? "new-game-error" : undefined}
             />
-            <Button type="submit" disabled={addGame.isPending}>
+            <Button type="submit" variant="line" disabled={addGame.isPending}>
               {addGame.isPending ? "Adding…" : "Add game"}
             </Button>
           </div>
           {gameError && (
-            <p id="new-game-error" className="mt-1 text-sm text-destructive" role="alert">
+            <p id="new-game-error" className="mt-2 w-fit rounded-md bg-destructive px-2 py-0.5 text-sm font-semibold text-destructive-foreground" role="alert">
               {gameError}
             </p>
           )}
         </form>
+      </PageHeader>
 
+      <main id="main" tabIndex={-1} className="shell pb-20 focus:outline-none">
         {games.error ? (
-          <ErrorState title="Couldn't load equipment" error={games.error} onRetry={() => games.refetch()} />
+          <ErrorState className="mt-10" title="Couldn’t load equipment" error={games.error} onRetry={() => games.refetch()} />
         ) : games.isLoading ? (
-          <ListSkeleton rows={6} />
+          <ListSkeleton rows={6} className="pt-10" />
         ) : gameList.length === 0 && ungrouped.length === 0 ? (
-          <EmptyState title="No games yet">Add a game above, then add its items. Students see them on their dashboard straight away.</EmptyState>
+          <EmptyState title="No games yet" className="mt-10">Add a game above, then add its items. Students see them on their dashboard straight away.</EmptyState>
         ) : (
-          <div className="space-y-12">
+          <div>
             {gameList.map((game) => {
               const out = game.equipments.filter((e) => e.status === "in_use");
               return (
-                <section key={game.id} id={`game-${game.id}`} aria-labelledby={`game-${game.id}-heading`}>
-                  <div className="flex items-baseline justify-between gap-4 mb-2">
-                    <h2 id={`game-${game.id}-heading`} className="type-heading text-xl capitalize">
-                      {game.name} <span className="text-muted-foreground tabular text-base">{game.equipments.length}</span>
+                <section key={game.id} id={`game-${game.id}`} aria-labelledby={`game-${game.id}-heading`} className="part">
+                  <div className="flex items-baseline justify-between gap-4 lg:flex-col lg:justify-start lg:gap-2">
+                    <h2 id={`game-${game.id}-heading`} className="type-heading text-3xl sentence">
+                      {game.name} <span className="tabular text-muted-foreground">{game.equipments.length}</span>
                     </h2>
                     <Confirm
                       trigger={
-                        <Button variant="link" size="sm" className="h-auto p-0 text-muted-foreground hover:text-destructive" disabled={out.length > 0} title={out.length > 0 ? "Take back the items that are out first" : undefined}>
+                        <Button
+                          variant="link"
+                          size="sm"
+                          className="h-auto p-0 text-muted-foreground can:hover:text-destructive"
+                          disabled={out.length > 0}
+                          title={out.length > 0 ? "Take back the items that are out first" : undefined}
+                        >
                           Remove game
                         </Button>
                       }
                       title={`Remove ${game.name}?`}
-                      description={`Its ${game.equipments.length} ${game.equipments.length === 1 ? "item is" : "items are"} deleted too, and students who listed it lose it from their profile. This can't be undone.`}
+                      description={`Its ${game.equipments.length} ${game.equipments.length === 1 ? "item is" : "items are"} deleted too, and students who listed it lose it from their profile. This can’t be undone.`}
                       action="Remove game"
                       onConfirm={() => removeGame.mutate(game.id)}
                     />
                   </div>
-                  {game.equipments.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No items yet.</p>
-                  ) : (
-                    <ul className="divide-y divide-border border-y border-border">
-                      {game.equipments.map((e) => renderItemRow(e.id, e.name))}
-                    </ul>
-                  )}
-                  <AddItemForm gameId={game.id} gameName={game.name} />
+                  <div className="min-w-0">
+                    {game.equipments.length === 0 ? (
+                      <p className="text-muted-foreground">No items yet.</p>
+                    ) : (
+                      <ul className="divide-y divide-border border-b border-border lg:-mt-2">
+                        {game.equipments.map((e) => renderItemRow(e.id, e.name))}
+                      </ul>
+                    )}
+                    <AddItemForm gameId={game.id} gameName={game.name} />
+                  </div>
                 </section>
               );
             })}
 
             {ungrouped.length > 0 && (
-              <section aria-labelledby="other-heading">
-                <h2 id="other-heading" className="type-heading text-xl mb-2">
+              <section aria-labelledby="other-heading" className="part">
+                <h2 id="other-heading" className="type-heading text-3xl">
                   Not in a game
                 </h2>
-                <ul className="divide-y divide-border border-y border-border">
+                <ul className="min-w-0 divide-y divide-border border-b border-border lg:-mt-2">
                   {ungrouped.map((e) => renderItemRow(e.id, e.name))}
                 </ul>
               </section>

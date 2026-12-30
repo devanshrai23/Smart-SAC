@@ -38,14 +38,15 @@ interface NavbarProps {
   role?: "student" | "admin";
 }
 
-// Controls on the court band: light text, a faint chalk wash on hover
-const bandButton =
-  "inline-flex items-center justify-center gap-2 h-9 rounded-md text-sm font-medium text-court-foreground transition-colors hover:bg-white/10 focus-visible:outline-line [&_svg]:size-4";
+// Controls on the bar: light text, court green under the pointer
+const barButton =
+  "hit relative inline-flex items-center justify-center gap-2 h-9 rounded-lg text-sm font-semibold text-court-foreground transition-colors hover:bg-court-rule active:translate-y-px focus-visible:outline-line [&_svg]:size-4";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
- * Top of the court band. Pages continue the band with <PageHeader>, which ends in the yellow court line.
+ * The surround of the court: a deep green bar. The tab of the current page is court green, so it opens
+ * into the band of <PageHeader> right below it.
  */
 const Navbar = ({ role = "student" }: NavbarProps) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -67,26 +68,25 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
 
   const navItems = role === "admin" ? adminItems : studentItems;
   const homePath = role === "admin" ? "/admin/dashboard" : "/student/dashboard";
-  // Seven tabs plus controls need xl width before the menu collapses (class names stay literal for Tailwind)
 
   return (
-    <header className="fixed top-0 inset-x-0 z-50 bg-court text-court-foreground">
+    <header className="fixed inset-x-0 top-0 z-50 bg-court-deep text-court-foreground">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-line focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-warning-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-line focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-line-foreground"
       >
         Skip to content
       </a>
-      <div className="container mx-auto px-4 md:px-6">
-        <div className="flex items-center justify-between h-16 gap-6">
-          <Link to={homePath} className="flex items-baseline gap-2 shrink-0 focus-visible:outline-line">
-            <span className="type-display text-[1.75rem] leading-none">Smart SAC</span>
+      <div className="shell">
+        <div className="flex h-16 items-center justify-between gap-4">
+          <Link to={homePath} className="flex shrink-0 items-center gap-2 focus-visible:outline-line">
+            <span className="type-display whitespace-nowrap text-[1.875rem] leading-none">Smart SAC</span>
             {role === "admin" && (
-              <span className="rounded-sm bg-line px-1.5 py-0.5 text-xs font-semibold text-warning-foreground">Staff</span>
+              <span className="rounded-md bg-line px-1.5 py-0.5 text-xs font-bold text-line-foreground">Staff</span>
             )}
           </Link>
 
-          <nav className={cn("hidden items-stretch self-stretch gap-1", "xl:flex")} aria-label="Main">
+          <nav className="hidden items-stretch self-stretch xl:flex" aria-label="Main">
             {navItems.map((item) => (
               <NavLink
                 key={item.href}
@@ -95,9 +95,8 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
                 aria-label={item.href === chatPath && unread > 0 ? `${item.label}, ${unread} unread` : undefined}
                 className={({ isActive }) =>
                   cn(
-                    "relative flex items-center px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-line focus-visible:-outline-offset-2",
-                    "after:absolute after:inset-x-3 after:bottom-0 after:h-1 after:bg-line after:opacity-0",
-                    isActive ? "text-court-foreground after:opacity-100" : "text-court-muted hover:text-court-foreground"
+                    "flex items-center whitespace-nowrap px-3.5 text-sm font-semibold transition-colors focus-visible:outline-line focus-visible:-outline-offset-4",
+                    isActive ? "bg-court text-court-line" : "text-court-muted hover:text-court-foreground active:bg-court"
                   )
                 }
               >
@@ -109,10 +108,10 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
 
           <div className="flex items-center gap-1">
             {role === "admin" && (
-              <button type="button" className={cn(bandButton, "px-3 border border-white/25")} onClick={() => setPaletteOpen(true)}>
+              <button type="button" className={cn(barButton, "border border-court-rule px-3")} onClick={() => setPaletteOpen(true)}>
                 <Search />
                 <span className="hidden sm:inline">Search</span>
-                <kbd className="hidden sm:inline rounded border border-white/25 px-1 text-[0.6875rem] font-sans text-court-muted">
+                <kbd className="hidden rounded-md bg-court px-1.5 font-sans text-xs text-court-muted sm:inline">
                   {isMac ? "⌘K" : "Ctrl K"}
                 </kbd>
               </button>
@@ -121,19 +120,19 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
             <div className={cn("hidden items-center gap-1", "xl:flex")}>
               <button
                 type="button"
-                className={cn(bandButton, "w-9")}
+                className={cn(barButton, "w-9")}
                 onClick={toggleTheme}
                 aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
               >
                 {isDark ? <Sun /> : <Moon />}
               </button>
-              <button type="button" className={cn(bandButton, "px-3 border border-white/25")} onClick={logout}>
+              <button type="button" className={cn(barButton, "border border-court-rule px-3")} onClick={logout}>
                 Sign out
               </button>
             </div>
             <button
               type="button"
-              className={cn(bandButton, "relative w-9", "xl:hidden")}
+              className={cn(barButton, "relative w-9", "xl:hidden")}
               onClick={() => setIsOpen((open) => !open)}
               aria-expanded={isOpen}
               aria-controls="mobile-nav"
@@ -147,8 +146,8 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
       </div>
 
       {isOpen && (
-        <div id="mobile-nav" className={cn("border-t border-white/15 court-line", "xl:hidden")}>
-          <nav className="container mx-auto px-4 pt-2 pb-5 flex flex-col" aria-label="Main">
+        <div id="mobile-nav" className={cn("max-h-[calc(100dvh-4rem)] overflow-y-auto border-b-4 border-t border-b-line border-t-court-rule", "xl:hidden")}>
+          <nav className="shell flex flex-col pb-5 pt-2" aria-label="Main">
             {navItems.map((item) => (
               <NavLink
                 key={item.href}
@@ -157,21 +156,24 @@ const Navbar = ({ role = "student" }: NavbarProps) => {
                 aria-label={item.href === chatPath && unread > 0 ? `${item.label}, ${unread} unread` : undefined}
                 onClick={() => setIsOpen(false)}
                 className={({ isActive }) =>
-                  cn("flex items-center py-3 pl-3 border-l-4 text-base font-medium", isActive ? "border-line text-court-foreground" : "border-transparent text-court-muted")
+                  cn(
+                    "-mx-3 flex min-h-12 items-center rounded-lg px-3 text-lg font-semibold active:bg-court focus-visible:outline-line focus-visible:-outline-offset-2",
+                    isActive ? "bg-court text-court-line" : "text-court-foreground"
+                  )
                 }
               >
                 {item.label}
                 {item.href === chatPath && <UnreadBadge count={unread} className="ml-1.5" />}
               </NavLink>
             ))}
-            <div className="flex items-center gap-2 pt-4 mt-2 border-t border-white/15">
-              <button type="button" className={cn(bandButton, "px-3")} onClick={toggleTheme}>
+            <div className="mt-2 flex items-center gap-2 border-t border-court-rule pt-4">
+              <button type="button" className={cn(barButton, "px-3")} onClick={toggleTheme}>
                 {isDark ? <Sun /> : <Moon />}
                 {isDark ? "Light mode" : "Dark mode"}
               </button>
               <button
                 type="button"
-                className={cn(bandButton, "px-3 ml-auto border border-white/25")}
+                className={cn(barButton, "ml-auto border border-court-rule px-3")}
                 onClick={() => {
                   setIsOpen(false);
                   logout();

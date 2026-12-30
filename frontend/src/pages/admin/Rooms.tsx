@@ -11,8 +11,10 @@ import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { Field, fieldProps } from "@/components/Field";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { StatusTag } from "@/components/StatusTag";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -25,7 +27,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
 
 const DAYS_SHOWN = 8;
 const emptyRoom = { name: "", capacity: "", description: "" };
@@ -128,49 +129,45 @@ const AdminRooms = () => {
             Add a room
           </Button>
         }
-      />
+      >
+        <Segmented
+          label="Choose a day"
+          tone="band"
+          value={date}
+          onChange={setDate}
+          options={days.map((key, i) => ({
+            value: key,
+            label: i === 0 ? "Today" : i === 1 ? "Tomorrow" : formatDay(zonedTimeToDate({ ...parseDateKey(key), hour: 12 })),
+          }))}
+        />
+      </PageHeader>
 
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-6xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        <div className="flex flex-wrap gap-1 mb-8" role="group" aria-label="Choose a day">
-          {days.map((key, i) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={date === key}
-              onClick={() => setDate(key)}
-              className={cn(
-                "h-8 px-3 rounded-md border text-sm font-medium tabular transition-colors",
-                date === key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {i === 0 ? "Today" : i === 1 ? "Tomorrow" : formatDay(zonedTimeToDate({ ...parseDateKey(key), hour: 12 }))}
-            </button>
-          ))}
-        </div>
-
+      <main id="main" tabIndex={-1} className="shell pb-20 focus:outline-none">
         {rooms.error ? (
-          <ErrorState title="Couldn't load rooms" error={rooms.error} onRetry={() => rooms.refetch()} />
+          <ErrorState className="mt-10" title="Couldn’t load rooms" error={rooms.error} onRetry={() => rooms.refetch()} />
         ) : !data ? (
-          <ListSkeleton rows={4} rowClassName="h-20" />
+          <ListSkeleton rows={4} rowClassName="h-28" className="pt-10" />
         ) : data.rooms.length === 0 ? (
-          <EmptyState title="No rooms yet" action={<Button onClick={() => setEditing("new")}>Add a room</Button>}>
+          <EmptyState className="mt-10" title="No rooms yet" action={<Button onClick={() => setEditing("new")}>Add a room</Button>}>
             Add the rooms students can book, like the music or drama room.
           </EmptyState>
         ) : (
-          <div className="space-y-10">
+          <div>
             {data.rooms.map((room) => (
-              <section key={room.id} aria-labelledby={`room-${room.id}`} className={cn(room.status === "maintenance" && "opacity-80")}>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between mb-2">
-                  <div>
-                    <h2 id={`room-${room.id}`} className="type-heading text-xl">
-                      {room.name}
-                      {room.status === "maintenance" && <span className="ml-2 text-sm font-medium text-destructive">Closed</span>}
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                      Up to {room.capacity} people{room.description ? `. ${room.description}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex gap-1">
+              <section key={room.id} aria-labelledby={`room-${room.id}`} className="part lg:grid-cols-[22rem_minmax(0,1fr)]">
+                <div>
+                  <h2 id={`room-${room.id}`} className="type-heading flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl">
+                    <span className="min-w-0 max-w-full">{room.name}</span>
+                    {room.status === "maintenance" && (
+                      <StatusTag tone="broken" className="font-sans tracking-normal">
+                        Closed
+                      </StatusTag>
+                    )}
+                  </h2>
+                  <p className="mt-1 break-words text-muted-foreground">
+                    Up to {room.capacity} people{room.description ? `. ${room.description}` : ""}
+                  </p>
+                  <div className="-ml-3 mt-2 flex">
                     <Button size="sm" variant="ghost" onClick={() => setEditing(room)}>
                       Edit
                     </Button>
@@ -199,18 +196,18 @@ const AdminRooms = () => {
                     )}
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive">
+                        <Button size="sm" variant="ghost" className="text-muted-foreground can:hover:text-destructive">
                           Remove
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
                           <AlertDialogTitle>Remove the {room.name}?</AlertDialogTitle>
-                          <AlertDialogDescription>Upcoming bookings are cancelled and those students are notified. This can't be undone.</AlertDialogDescription>
+                          <AlertDialogDescription>Upcoming bookings are cancelled and those students are notified. This can’t be undone.</AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Keep it</AlertDialogCancel>
-                          <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => remove.mutate(room.id)}>
+                          <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => remove.mutate(room.id)}>
                             Remove room
                           </AlertDialogAction>
                         </AlertDialogFooter>
@@ -219,21 +216,24 @@ const AdminRooms = () => {
                   </div>
                 </div>
                 {room.bookings.length === 0 ? (
-                  <p className="text-sm text-muted-foreground border-y border-border py-3">No bookings this day.</p>
+                  <p className="text-muted-foreground lg:pt-1">No bookings this day.</p>
                 ) : (
-                  <ul className="divide-y divide-border border-y border-border">
+                  <ul className="min-w-0 space-y-2">
                     {room.bookings.map((b) => (
-                      <li key={b.id} className="flex items-center justify-between gap-4 py-3">
-                        <div className="min-w-0">
-                          <p className="tabular font-medium">
-                            {formatClock(b.startsAt)} to {formatClock(b.endsAt)}
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            {b.student ? `${b.student.name} (${b.student.rollNo})` : "A student"}
-                            {b.purpose && `, ${b.purpose}`}
-                          </p>
+                      <li key={b.id} className="grid overflow-hidden rounded-lg bg-card shadow-sm sm:grid-cols-[11.5rem_minmax(0,1fr)_auto]">
+                        <p className="tabular flex items-center bg-court px-4 py-2 font-semibold text-court-foreground sm:py-3">
+                          {formatClock(b.startsAt)} to {formatClock(b.endsAt)}
+                        </p>
+                        <div className="min-w-0 self-center break-words px-4 py-3">
+                          <p className="font-semibold leading-snug">{b.student ? `${b.student.name} (${b.student.rollNo})` : "A student"}</p>
+                          {b.purpose && <p className="text-sm text-muted-foreground">{b.purpose}</p>}
                         </div>
-                        <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" onClick={() => setCancelling({ room, booking: b })}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="mx-1 mb-2 justify-self-start self-center text-muted-foreground can:hover:text-destructive sm:mb-0 sm:mr-3"
+                          onClick={() => setCancelling({ room, booking: b })}
+                        >
                           Cancel booking
                         </Button>
                       </li>
@@ -273,7 +273,7 @@ const AdminRooms = () => {
                   {cancelling.booking.student && ` for ${cancelling.booking.student.name}`}. They get a notification.
                 </DialogDescription>
               </DialogHeader>
-              <Field id="cancel-reason" label="Reason (optional)" hint="Included in the student's notification.">
+              <Field id="cancel-reason" label="Reason (optional)" hint="Included in the student’s notification.">
                 <Input {...fieldProps("cancel-reason", undefined, true)} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Floor cleaning" maxLength={200} />
               </Field>
               <DialogFooter>

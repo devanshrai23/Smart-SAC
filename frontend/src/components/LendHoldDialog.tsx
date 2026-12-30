@@ -9,6 +9,7 @@ import type { StaffEquipmentItem, StudentSummary } from "@/lib/types";
 import { DueBack } from "@/components/DueBack";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,7 @@ export const LendHoldDialog = ({ item, onClose }: Props) => {
     },
     onError: (error) => {
       // A block is shown in the dialog with the override option, so no toast for that one
-      if (!(isApiError(error) && error.code === "BORROWING_BLOCKED")) toast.error(error instanceof Error ? error.message : "Couldn't lend it. Try again.");
+      if (!(isApiError(error) && error.code === "BORROWING_BLOCKED")) toast.error(error instanceof Error ? error.message : "Couldn’t lend it. Try again.");
       queryClient.invalidateQueries({ queryKey: qk.studentSummary(rollNo) });
     },
     onSettled: () => {
@@ -84,25 +85,25 @@ export const LendHoldDialog = ({ item, onClose }: Props) => {
             className="space-y-5"
           >
             <DialogHeader>
-              <DialogTitle className="first-letter:uppercase">Lend the {item.name}</DialogTitle>
+              <DialogTitle className="sentence">Lend the {item.name}</DialogTitle>
               <DialogDescription>Check their ID card matches before handing it over.</DialogDescription>
             </DialogHeader>
 
-            <div className={cn("rounded-md border p-4 space-y-2", blocked ? "border-destructive bg-destructive/5" : "border-border bg-card")}>
-              <p className="font-medium">
-                {item.reservation.name} <span className="text-muted-foreground tabular">({item.reservation.rollNo})</span>
+            <div className={cn("space-y-1 rounded-lg p-4", blocked ? "bg-destructive text-destructive-foreground" : "bg-muted")}>
+              <p className="break-words text-lg font-semibold leading-snug">
+                {item.reservation.name} <span className="tabular">({item.reservation.rollNo})</span>
               </p>
-              <p className="text-sm text-muted-foreground">Held until {formatClock(item.reservation.until)}</p>
+              <p className="text-sm">Held until {formatClock(item.reservation.until)}</p>
               {summary.isLoading ? (
                 <Skeleton className="h-4 w-2/3" />
               ) : summary.data ? (
                 <>
                   {blocked ? (
                     <p className="text-sm">
-                      <span className="font-medium text-destructive">Borrowing blocked.</span> {summary.data.standing.message}
+                      <span className="font-semibold">Borrowing blocked.</span> {summary.data.standing.message}
                     </p>
                   ) : (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm">
                       {summary.data.standing.lateReturns === 0
                         ? "No late returns"
                         : `${summary.data.standing.lateReturns} late ${summary.data.standing.lateReturns === 1 ? "return" : "returns"}`}{" "}
@@ -110,13 +111,11 @@ export const LendHoldDialog = ({ item, onClose }: Props) => {
                     </p>
                   )}
                   {summary.data.activeLoans.length > 0 && (
-                    <ul className="text-sm text-muted-foreground">
+                    <ul className="text-sm">
                       {summary.data.activeLoans.map((l) => (
                         <li key={l.id} className="flex justify-between gap-3">
-                          <span>
-                            Has the <span className="capitalize">{l.equipment.name}</span>
-                          </span>
-                          <span className={cn("tabular", l.overdue && "text-destructive font-medium")}>{formatDue(l.dueAt)}</span>
+                          <span className="min-w-0 break-words">Has the {l.equipment.name}</span>
+                          <span className={cn("tabular shrink-0", l.overdue && "font-semibold", l.overdue && !blocked && "text-destructive")}>{formatDue(l.dueAt)}</span>
                         </li>
                       ))}
                     </ul>
@@ -125,28 +124,15 @@ export const LendHoldDialog = ({ item, onClose }: Props) => {
               ) : null}
             </div>
 
-            <fieldset>
-              <legend className="text-sm font-medium mb-2">For how long</legend>
-              <div className="flex flex-wrap gap-2">
-                {LEND_PRESETS.map((minutes) => (
-                  <button
-                    key={minutes}
-                    type="button"
-                    aria-pressed={duration === minutes}
-                    onClick={() => setDuration(minutes)}
-                    className={cn(
-                      "h-8 px-3 rounded-md border text-sm tabular transition-colors",
-                      duration === minutes ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {formatMinutes(minutes)}
-                  </button>
-                ))}
-              </div>
+            <div>
+              <p id="hold-duration" className="mb-2 text-sm font-semibold leading-none">
+                For how long
+              </p>
+              <Segmented labelledBy="hold-duration" value={duration} onChange={setDuration} options={LEND_PRESETS.map((minutes) => ({ value: minutes as number, label: formatMinutes(minutes) }))} />
               <p className="mt-2 text-sm text-muted-foreground">
                 <DueBack minutes={duration} />
               </p>
-            </fieldset>
+            </div>
 
             {blocked && (
               <label className="flex items-start gap-2 text-sm">

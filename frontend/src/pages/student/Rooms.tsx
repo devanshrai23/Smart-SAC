@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, qs } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
-import { dateKey as toDateKey, formatClock, formatDay, formatDayClock, formatHour } from "@/lib/format";
+import { dateKey as toDateKey, formatClock, formatDay, formatDayClock, formatHour, localHour } from "@/lib/format";
 import { upcomingDateKeys, parseDateKey, zonedTimeToDate } from "@/lib/time";
 import { bookableHours, buildSlots, type Slot } from "@/lib/rooms";
 import { ROOM_MAX_UPCOMING_BOOKINGS } from "@/lib/policy";
@@ -12,8 +12,9 @@ import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
 import { Field, fieldProps } from "@/components/Field";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -42,16 +43,28 @@ interface Pick {
   index: number;
 }
 
-/** Slot styles: free is chalk, taken is court green, yours carries the court line, past and closed recede */
+/** Free is chalk, taken is court green, yours is court-line yellow, and hours that are over or closed recede */
 const slotClass: Record<Slot["state"], string> = {
-  free: "bg-card border border-border hover:border-primary hover:bg-accent cursor-pointer",
-  mine: "bg-card border-[3px] border-line",
+  free: "border border-input bg-card",
+  mine: "bg-line text-line-foreground",
   taken: "bg-court text-court-foreground",
-  past: "bg-muted/50 text-muted-foreground/60",
-  closed: "border border-dashed border-border text-muted-foreground",
+  past: "bg-muted text-muted-foreground",
+  closed: "border border-dashed border-input text-muted-foreground",
 };
 
 const slotLabel: Record<Slot["state"], string> = { free: "free", mine: "booked by you", taken: "booked", past: "over", closed: "closed" };
+const slotWord: Record<Slot["state"], string> = { free: "", mine: "Yours", taken: "Booked", past: "Over", closed: "Closed" };
+
+/** Neighbouring hours that say the same thing are one block: a two-hour booking, or a morning that's over. Each free hour is its own button. */
+const blocksOf = (slots: Slot[]) => {
+  const blocks: { slot: Slot; index: number; span: number }[] = [];
+  slots.forEach((slot, index) => {
+    const last = blocks[blocks.length - 1];
+    if (last && slot.state !== "free" && slot.state === last.slot.state && slot.booking?.id === last.slot.booking?.id) last.span += 1;
+    else blocks.push({ slot, index, span: 1 });
+  });
+  return blocks;
+};
 
 const RoomsPage = () => {
   const queryClient = useQueryClient();
@@ -76,7 +89,7 @@ const RoomsPage = () => {
   const book = useMutation({
     mutationFn: (body: { roomId: string; startsAt: string; hours: number; purpose?: string }) => api.post("/users/book-room", body),
     onSuccess: () => {
-      toast.success("Room booked", { description: "You'll get a reminder 15 minutes before it starts." });
+      toast.success("Room booked", { description: "You’ll get a reminder 15 minutes before it starts." });
       setPick(null);
     },
     onSettled: refresh,
@@ -102,6 +115,17 @@ const RoomsPage = () => {
     setPurpose("");
   };
 
+  const hourNow = data && data.date === data.today ? localHour(new Date()) : null;
+
+  // On a narrow screen the day scrolls sideways: start at the hour it is now, next to the room names
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = scroller.current;
+    const now = box?.querySelector<HTMLElement>("[aria-current=time]");
+    const names = box?.querySelector<HTMLElement>("th");
+    if (box) box.scrollLeft = now && names ? now.offsetLeft - names.offsetWidth - 4 : 0;
+  }, [data?.date, hourNow]);
+
   const maxHours = pick && data ? bookableHours(pick.slots, pick.index, data.maxHours) : 1;
   const chosen = pick?.slots[pick.index];
 
@@ -111,11 +135,19 @@ const RoomsPage = () => {
       <PageHeader
         title="Rooms"
         description={`Book a room in whole hours, up to ${data?.maxHours ?? 2} hours at a time and up to a week ahead.`}
-      />
+      >
+        <Segmented
+          label="Choose a day"
+          tone="band"
+          value={date}
+          onChange={setDate}
+          options={days.map((key, i) => ({ value: key, label: dayLabel(key, i) }))}
+        />
+      </PageHeader>
 
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-6xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        <section aria-labelledby="mine-heading" className="mb-10">
-          <h2 id="mine-heading" className="type-heading text-xl mb-3">
+      <main id="main" tabIndex={-1} className="shell pb-20 pt-10 focus:outline-none">
+        <section aria-labelledby="mine-heading" className="mb-12">
+          <h2 id="mine-heading" className="type-heading mb-4 text-3xl">
             Your bookings
           </h2>
           {mine.isLoading ? (
@@ -123,19 +155,19 @@ const RoomsPage = () => {
           ) : upcoming.length === 0 ? (
             <p className="text-muted-foreground">No upcoming bookings. Pick a free slot below.</p>
           ) : (
-            <ul className="divide-y divide-border border-y border-border max-w-3xl">
+            <ul className="grid gap-3 md:grid-cols-2">
               {upcoming.map((b) => (
-                <li key={b.id} className="flex items-center justify-between gap-4 py-3">
-                  <div className="min-w-0">
-                    <p className="font-medium">{b.room.name}</p>
-                    <p className="text-sm text-muted-foreground tabular">
+                <li key={b.id} className="flex items-center justify-between gap-4 rounded-lg bg-line px-5 py-4 text-line-foreground">
+                  <div className="min-w-0 break-words">
+                    <p className="text-lg font-semibold leading-snug">{b.room.name}</p>
+                    <p className="tabular text-sm">
                       {formatDayClock(b.startsAt)} to {formatClock(b.endsAt)}
                       {b.purpose && <span>, {b.purpose}</span>}
                     </p>
                   </div>
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
-                      <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={cancel.isPending && cancel.variables === b.id}>
+                      <Button variant="link" size="sm" className="px-0 text-line-foreground underline" disabled={cancel.isPending && cancel.variables === b.id}>
                         Cancel
                       </Button>
                     </AlertDialogTrigger>
@@ -148,7 +180,7 @@ const RoomsPage = () => {
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Keep it</AlertDialogCancel>
-                        <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => cancel.mutate(b.id)}>
+                        <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => cancel.mutate(b.id)}>
                           Cancel booking
                         </AlertDialogAction>
                       </AlertDialogFooter>
@@ -164,52 +196,45 @@ const RoomsPage = () => {
         </section>
 
         <section aria-labelledby="slots-heading">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-4">
-            <h2 id="slots-heading" className="type-heading text-xl">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+            <h2 id="slots-heading" className="type-heading text-3xl">
               {date === days[0] ? "Today" : formatDay(zonedTimeToDate({ ...parseDateKey(date), hour: 12 }))}
             </h2>
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Choose a day">
-              {days.map((key, i) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={date === key}
-                  onClick={() => setDate(key)}
-                  className={cn(
-                    "h-8 px-3 rounded-md border text-sm font-medium tabular transition-colors",
-                    date === key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {dayLabel(key, i)}
-                </button>
+            <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm" aria-label="Key">
+              {([["free", "Free"], ["taken", "Booked"], ["mine", "Yours"]] as const).map(([state, word]) => (
+                <li key={state} className="flex items-center gap-2">
+                  <span className={cn("h-4 w-6 rounded-md", slotClass[state])} aria-hidden />
+                  {word}
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
 
-          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground mb-4" aria-label="Key">
-            <li className="flex items-center gap-2"><span className="h-3 w-5 rounded-sm bg-card border border-border" aria-hidden />Free</li>
-            <li className="flex items-center gap-2"><span className="h-3 w-5 rounded-sm bg-court" aria-hidden />Booked</li>
-            <li className="flex items-center gap-2"><span className="h-3 w-5 rounded-sm border-2 border-line" aria-hidden />Yours</li>
-          </ul>
-
           {roomsQuery.error ? (
-            <ErrorState title="Couldn't load rooms" error={roomsQuery.error} onRetry={() => roomsQuery.refetch()} />
+            <ErrorState title="Couldn’t load rooms" error={roomsQuery.error} onRetry={() => roomsQuery.refetch()} />
           ) : roomsQuery.isLoading || !data ? (
             <ListSkeleton rows={4} rowClassName="h-16" />
           ) : data.rooms.length === 0 ? (
             <EmptyState title="No rooms to book yet">The SAC office adds bookable rooms. Check back later.</EmptyState>
           ) : (
-            <div className="overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0">
-              <table className="w-full min-w-[60rem] table-fixed border-separate border-spacing-1 text-sm">
+            <div ref={scroller} className="-mx-4 overflow-x-auto pb-2 sm:-mx-1">
+              <table className="w-full min-w-[68rem] table-fixed border-separate border-spacing-x-1 border-spacing-y-1.5 text-sm">
                 <caption className="sr-only">Rooms and hourly slots for {date}</caption>
                 <colgroup>
-                  <col className="w-48" />
+                  <col className="w-32 sm:w-44" />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th scope="col" className="text-left font-medium text-muted-foreground pb-1 w-48">Room</th>
+                    <th scope="col" className="sticky left-0 z-10 bg-background p-0 pl-4 text-left font-semibold sm:pl-0">
+                      Room
+                    </th>
                     {Array.from({ length: data.closeHour - data.openHour }, (_, i) => data.openHour + i).map((h) => (
-                      <th key={h} scope="col" className="font-normal text-xs text-muted-foreground pb-1 tabular">
+                      <th
+                        key={h}
+                        scope="col"
+                        aria-current={h === hourNow ? "time" : undefined}
+                        className={cn("tabular whitespace-nowrap rounded-md py-1 text-[0.8125rem] font-semibold", h === hourNow ? "bg-foreground text-background" : "text-muted-foreground")}
+                      >
                         {formatHour(h)}
                       </th>
                     ))}
@@ -220,28 +245,37 @@ const RoomsPage = () => {
                     const slots = buildSlots(room, data.date, data.openHour, data.closeHour);
                     return (
                       <tr key={room.id}>
-                        <th scope="row" className="text-left font-normal align-middle pr-2">
-                          <span className="block font-medium">{room.name}</span>
-                          <span className="block text-xs text-muted-foreground">
+                        <th scope="row" className="sticky left-0 z-10 bg-background p-0 pl-4 pr-3 text-left align-middle font-normal sm:pl-0">
+                          <span className="block break-words font-semibold leading-snug">{room.name}</span>
+                          <span className="block text-[0.8125rem] text-muted-foreground">
                             {room.status === "maintenance" ? "Closed for now" : `Up to ${room.capacity} people`}
                           </span>
                         </th>
-                        {slots.map((slot, i) => (
-                          <td key={slot.hour} className="p-0">
+                        {blocksOf(slots).map(({ slot, index, span }) => (
+                          <td key={slot.hour} colSpan={span} className="p-0">
                             {slot.state === "free" ? (
                               <button
                                 type="button"
-                                onClick={() => openPicker(room, slots, i)}
-                                className={cn("h-11 w-full rounded-sm transition-colors", slotClass.free)}
+                                onClick={() => openPicker(room, slots, index)}
+                                className={cn(
+                                  "group h-14 w-full rounded-lg text-[0.8125rem] font-semibold transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground active:translate-y-px",
+                                  slotClass.free
+                                )}
                                 aria-label={`${room.name}, ${formatHour(slot.hour)}, free. Book`}
-                              />
+                              >
+                                <span className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
+                                  Book
+                                </span>
+                              </button>
                             ) : (
                               <div
-                                className={cn("h-11 w-full rounded-sm", slotClass[slot.state])}
+                                className={cn("flex h-14 w-full items-center overflow-hidden rounded-lg text-[0.8125rem] font-semibold", span > 1 ? "px-3" : "justify-center", slotClass[slot.state])}
                                 title={slot.booking?.purpose ?? undefined}
-                                aria-label={`${room.name}, ${formatHour(slot.hour)}, ${slotLabel[slot.state]}`}
+                                aria-label={`${room.name}, ${formatHour(slot.hour)}${span > 1 ? ` to ${formatHour(slot.hour + span)}` : ""}, ${slotLabel[slot.state]}`}
                                 role="img"
-                              />
+                              >
+                                <span className="truncate">{slotWord[slot.state]}</span>
+                              </div>
                             )}
                           </td>
                         ))}
@@ -277,28 +311,21 @@ const RoomsPage = () => {
               </DialogHeader>
 
               <fieldset>
-                <legend className="text-sm font-medium mb-2">How long</legend>
-                <div className="inline-flex rounded-md border border-border p-0.5 bg-card">
-                  {Array.from({ length: data?.maxHours ?? 2 }, (_, i) => i + 1).map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      aria-pressed={hours === h}
-                      disabled={h > maxHours}
-                      onClick={() => setHours(h)}
-                      className={cn(
-                        "h-8 px-3 rounded-[calc(var(--radius)-2px)] text-sm font-medium transition-colors disabled:opacity-40",
-                        hours === h ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {h} {h === 1 ? "hour" : "hours"}
-                    </button>
-                  ))}
-                </div>
+                <legend className="mb-2 text-sm font-semibold">How long</legend>
+                <Segmented
+                  label="How long"
+                  value={hours}
+                  onChange={setHours}
+                  options={Array.from({ length: data?.maxHours ?? 2 }, (_, i) => i + 1).map((h) => ({
+                    value: h,
+                    label: `${h} ${h === 1 ? "hour" : "hours"}`,
+                    disabled: h > maxHours,
+                  }))}
+                />
                 {maxHours < (data?.maxHours ?? 2) && <p className="mt-2 text-sm text-muted-foreground">The next hour is taken or past closing.</p>}
               </fieldset>
 
-              <Field id="purpose" label="What it's for (optional)" hint="Only you and SAC staff see this.">
+              <Field id="purpose" label="What it’s for (optional)" hint="Only you and SAC staff see this.">
                 <Input {...fieldProps("purpose", undefined, true)} value={purpose} maxLength={120} onChange={(e) => setPurpose(e.target.value)} placeholder="Band practice" />
               </Field>
 

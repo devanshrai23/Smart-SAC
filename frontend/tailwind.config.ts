@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 import tailwindAnimate from "tailwindcss-animate";
 
 const config: Config = {
@@ -10,24 +11,24 @@ const config: Config = {
     "./src/**/*.{ts,tsx}",
   ],
   prefix: "",
+  // A tap must not leave a button looking hovered
+  future: { hoverOnlyWhenSupported: true },
   theme: {
-    container: {
-      center: true,
-      padding: "2rem",
-      screens: {
-        "2xl": "1400px",
-      },
-    },
     extend: {
       fontFamily: {
-        sans: ["Archivo", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
-        // Stadium-signage condensed face: wordmark, page titles, counts
-        display: ['"Big Shoulders Display"', "Archivo", "ui-sans-serif", "sans-serif"],
+        sans: "var(--font-body)",
+        display: "var(--font-display)",
       },
       colors: {
-        line: "hsl(var(--line))",
+        line: {
+          DEFAULT: "hsl(var(--line))",
+          hover: "hsl(var(--line-hover))",
+          foreground: "hsl(var(--line-foreground))",
+        },
         court: {
           DEFAULT: "hsl(var(--court))",
+          deep: "hsl(var(--court-deep))",
+          rule: "hsl(var(--court-rule))",
           foreground: "hsl(var(--court-foreground))",
           muted: "hsl(var(--court-muted))",
           line: "hsl(var(--court-line-text))",
@@ -41,7 +42,7 @@ const config: Config = {
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
-          glow: "hsl(var(--primary-glow))",
+          hover: "hsl(var(--primary-hover))",
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -49,15 +50,8 @@ const config: Config = {
         },
         destructive: {
           DEFAULT: "hsl(var(--destructive))",
+          hover: "hsl(var(--destructive-hover))",
           foreground: "hsl(var(--destructive-foreground))",
-        },
-        success: {
-          DEFAULT: "hsl(var(--success))",
-          foreground: "hsl(var(--success-foreground))",
-        },
-        warning: {
-          DEFAULT: "hsl(var(--warning))",
-          foreground: "hsl(var(--warning-foreground))",
         },
         muted: {
           DEFAULT: "hsl(var(--muted))",
@@ -77,17 +71,10 @@ const config: Config = {
         },
       },
 
-      backgroundImage: {
-        "gradient-primary": "var(--gradient-primary)",
-        "gradient-secondary": "var(--gradient-secondary)",
-        "gradient-hero": "var(--gradient-hero)",
-      },
-
       boxShadow: {
         sm: "var(--shadow-sm)",
         md: "var(--shadow-md)",
         lg: "var(--shadow-lg)",
-        glow: "var(--shadow-glow)",
       },
 
       borderRadius: {
@@ -96,28 +83,15 @@ const config: Config = {
         sm: "calc(var(--radius) - 4px)",
       },
 
-      keyframes: {
-        "fade-in": {
-          "0%": { opacity: "0", transform: "translateY(10px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" },
-        },
-        "slide-up": {
-          "0%": { opacity: "0", transform: "translateY(20px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" },
-        },
-      },
-
-      animation: {
-        // Decorative entrance/glow animations are intentionally disabled across the app;
-        // motion is reserved for responses to user actions (dialogs, menus, toasts).
-        "fade-in": "none",
-        "slide-up": "none",
-        "scale-in": "none",
-        "pulse-glow": "none",
-      },
+      // Every transition slows down into place
+      transitionTimingFunction: { DEFAULT: "var(--ease-out)" },
     },
   },
-  plugins: [tailwindAnimate],
+  plugins: [
+    tailwindAnimate,
+    // can:hover:... and can:active:... leave a control that is off alone, and also work on links
+    plugin(({ addVariant }) => addVariant("can", "&:not(:disabled, [aria-disabled=true])")),
+  ],
 };
 
 export default config;

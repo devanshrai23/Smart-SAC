@@ -101,14 +101,14 @@ export const lendSchema = z.object({
 
 export const brokenTicketSchema = z.object({
   equipmentId: z.string().min(1, "Choose the item"),
-  heading: required("What's wrong", 120),
+  heading: required("What’s wrong", 120),
   content: required("Details", 2000),
 });
 
 export const requestTicketSchema = z.object({
   game: required("Game", 60),
   equipment: required("Equipment", 80),
-  heading: required("Why it's needed", 120),
+  heading: required("Why it’s needed", 120),
   details: required("Details", 2000),
 });
 

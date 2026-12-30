@@ -10,8 +10,9 @@ import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { Field, fieldProps } from "@/components/Field";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
@@ -24,7 +25,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
 
 const EXPIRY_OPTIONS = [
   { days: 7, label: "1 week" },
@@ -80,16 +80,16 @@ const AdminAnnouncements = () => {
   return (
     <div className="min-h-screen bg-background">
       <Navbar role="admin" />
-      <PageHeader title="Announcements" width="max-w-5xl" />
+      <PageHeader title="Announcements" />
 
-      <main id="main" tabIndex={-1} className="container mx-auto max-w-5xl px-4 md:px-6 pt-10 pb-16 focus:outline-none">
-        <div className="grid gap-12 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <main id="main" tabIndex={-1} className="shell pb-20 pt-10 focus:outline-none">
+        <div className="grid grid-cols-1 gap-x-14 gap-y-14 lg:grid-cols-[26rem_minmax(0,1fr)]">
           <section aria-labelledby="post-heading">
-            <h2 id="post-heading" className="type-heading text-xl mb-1">
+            <h2 id="post-heading" className="type-heading mb-1 text-3xl">
               Post an announcement
             </h2>
-            <p className="text-sm text-muted-foreground mb-4">Students see it on their dashboard and get a notification.</p>
-            <form onSubmit={submit} className="space-y-4" noValidate>
+            <p className="mb-6 text-muted-foreground">Students see it on their dashboard and get a notification.</p>
+            <form onSubmit={submit} className="space-y-6" noValidate>
               <Field id="ann-heading" label="Heading" error={errors.heading}>
                 <Input
                   {...fieldProps("ann-heading", errors.heading)}
@@ -109,50 +109,42 @@ const AdminAnnouncements = () => {
                   rows={5}
                 />
               </Field>
-              <fieldset>
-                <legend className="text-sm font-medium mb-2">Take it down after</legend>
-                <div className="inline-flex rounded-md border border-border p-0.5 bg-card">
-                  {EXPIRY_OPTIONS.map((o) => (
-                    <button
-                      key={o.days}
-                      type="button"
-                      aria-pressed={values.expiresInDays === o.days}
-                      onClick={() => setValues({ ...values, expiresInDays: o.days })}
-                      className={cn(
-                        "h-8 px-3 rounded-[calc(var(--radius)-2px)] text-sm font-medium transition-colors",
-                        values.expiresInDays === o.days ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-              <Button type="submit" className="w-full" disabled={post.isPending}>
+              <div>
+                <p id="ann-expiry" className="mb-2 text-sm font-semibold leading-none">
+                  Take it down after
+                </p>
+                <Segmented
+                  labelledBy="ann-expiry"
+                  value={values.expiresInDays}
+                  onChange={(expiresInDays) => setValues({ ...values, expiresInDays })}
+                  options={EXPIRY_OPTIONS.map((o) => ({ value: o.days, label: o.label }))}
+                />
+              </div>
+              <Button type="submit" size="lg" className="w-full" disabled={post.isPending}>
                 {post.isPending ? "Posting…" : "Post announcement"}
               </Button>
             </form>
           </section>
 
           <section aria-labelledby="live-heading" className="min-w-0">
-            <h2 id="live-heading" className="type-heading text-xl mb-4">
-              Live now <span className="text-muted-foreground tabular">{data?.total ?? ""}</span>
+            <h2 id="live-heading" className="type-heading mb-4 text-3xl">
+              Live now <span className="tabular text-muted-foreground">{data?.total ?? ""}</span>
             </h2>
             {list.error ? (
-              <ErrorState title="Couldn't load announcements" error={list.error} onRetry={() => list.refetch()} />
+              <ErrorState title="Couldn’t load announcements" error={list.error} onRetry={() => list.refetch()} />
             ) : !data ? (
               <ListSkeleton rows={2} rowClassName="h-20" />
             ) : data.announcements.length === 0 ? (
               <EmptyState title="Nothing posted">Students see an empty announcements list. Post closures, new equipment or tournaments.</EmptyState>
             ) : (
               <>
-                <ul className="space-y-6">
+                <ul className="divide-y divide-border border-y border-border">
                   {data.announcements.map((a) => (
-                    <li key={a.id} className="flex items-start justify-between gap-4 border-l-[3px] border-primary pl-4">
+                    <li key={a.id} className="flex items-start justify-between gap-6 py-5">
                       <div className="min-w-0">
-                        <p className="font-medium">{a.heading}</p>
-                        <p className="mt-1 text-sm text-muted-foreground whitespace-pre-wrap">{a.content}</p>
-                        <p className="mt-1 text-xs text-muted-foreground tabular">
+                        <p className="break-words text-lg font-semibold leading-snug">{a.heading}</p>
+                        <p className="mt-1 max-w-[65ch] whitespace-pre-wrap break-words">{a.content}</p>
+                        <p className="tabular mt-2 text-sm text-muted-foreground">
                           Posted {formatDate(a.createdAt)}
                           {a.createdBy && ` by ${a.createdBy.name ?? a.createdBy.email}`}
                           {a.expireAt && `, comes down ${formatDate(a.expireAt)}`}
@@ -160,18 +152,18 @@ const AdminAnnouncements = () => {
                       </div>
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
-                          <Button size="sm" variant="ghost" className="shrink-0 text-muted-foreground hover:text-destructive">
+                          <Button size="sm" variant="ghost" className="-mt-1 shrink-0 text-muted-foreground can:hover:text-destructive">
                             Remove
                           </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
                             <AlertDialogTitle>Remove this announcement?</AlertDialogTitle>
-                            <AlertDialogDescription>“{a.heading}” disappears from every student's dashboard. This can't be undone.</AlertDialogDescription>
+                            <AlertDialogDescription>“{a.heading}” disappears from every student’s dashboard. This can’t be undone.</AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Keep it</AlertDialogCancel>
-                            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => remove.mutate(a.id)}>
+                            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => remove.mutate(a.id)}>
                               Remove
                             </AlertDialogAction>
                           </AlertDialogFooter>

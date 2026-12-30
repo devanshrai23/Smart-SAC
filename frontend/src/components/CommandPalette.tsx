@@ -36,9 +36,9 @@ const ACTIONS: Shortcut[] = [
 const matches = (s: Shortcut, q: string) => !q || `${s.label} ${s.keywords ?? ""}`.toLowerCase().includes(q.toLowerCase());
 
 const groupClass =
-  "px-2 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground";
+  "px-2 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-sm [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-muted-foreground";
 const itemClass =
-  "flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-2.5 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground";
+  "flex cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-2.5 outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground";
 
 /**
  * Staff command palette (Ctrl+K / Cmd+K): jump to a page, start an action, or find equipment,
@@ -84,7 +84,7 @@ export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenCh
               value={query}
               onValueChange={setQuery}
               placeholder="Search items, students, rooms, tickets or pages"
-              className="flex h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="flex h-14 w-full bg-transparent pr-8 outline-none placeholder:text-muted-foreground"
             />
           </div>
           <CommandPrimitive.List className="max-h-[min(26rem,60vh)] overflow-y-auto py-1">
@@ -94,8 +94,8 @@ export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenCh
               <CommandPrimitive.Group heading="Students" className={groupClass}>
                 {results.students.map((s) => (
                   <CommandPrimitive.Item key={s.id} value={`student-${s.id}`} onSelect={() => go(`/admin/lend?roll=${encodeURIComponent(s.roll_no)}`)} className={itemClass}>
-                    <span>{s.fullname}</span>
-                    <span className="text-muted-foreground tabular">{s.roll_no}</span>
+                    <span className="min-w-0 truncate">{s.fullname}</span>
+                    <span className="tabular shrink-0 text-muted-foreground">{s.roll_no}</span>
                   </CommandPrimitive.Item>
                 ))}
               </CommandPrimitive.Group>
@@ -109,8 +109,8 @@ export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenCh
                     onSelect={() => go(e.status === "available" ? `/admin/lend?equipment=${e.id}` : `/admin/equipment#item-${e.id}`)}
                     className={itemClass}
                   >
-                    <span className="capitalize">{e.name}</span>
-                    <span className="text-muted-foreground">{STATUS_WORD[e.status]}</span>
+                    <span className="block min-w-0 truncate sentence">{e.name}</span>
+                    <span className="shrink-0 text-muted-foreground">{STATUS_WORD[e.status]}</span>
                   </CommandPrimitive.Item>
                 ))}
               </CommandPrimitive.Group>
@@ -153,7 +153,7 @@ export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenCh
               </CommandPrimitive.Group>
             )}
           </CommandPrimitive.List>
-          <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+          <p className="border-t border-border px-4 py-2.5 text-sm text-muted-foreground">
             Arrow keys to move, Enter to open, Esc to close
           </p>
         </CommandPrimitive>

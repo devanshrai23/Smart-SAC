@@ -1,7 +1,8 @@
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { SearchInput } from "@/components/ui/search-input";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadMore } from "@/components/states";
 import {
@@ -15,7 +16,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Search, Send, Plus, ArrowLeft } from "lucide-react";
+import { Send, Plus, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { focusManager, useQuery, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
@@ -51,18 +52,18 @@ const PersonRow = ({
       onClick={onSelect}
       aria-current={selected ? "true" : undefined}
       className={cn(
-        "w-full text-left px-4 py-3 border-l-[3px] transition-colors hover:bg-accent focus-visible:outline-offset-[-2px]",
-        selected ? "border-primary bg-accent" : "border-transparent"
+        "w-full px-4 py-3 text-left transition-colors focus-visible:outline-offset-[-2px]",
+        selected ? "bg-court text-court-foreground focus-visible:outline-line" : "hover:bg-accent active:bg-muted"
       )}
     >
       <span className="flex items-baseline justify-between gap-3">
-        <span className={cn("truncate", unread > 0 ? "font-semibold" : "font-medium")}>{name}</span>
-        {meta && <span className="text-xs text-muted-foreground shrink-0">{meta}</span>}
+        <span className={cn("truncate", unread > 0 ? "font-bold" : "font-semibold")}>{name}</span>
+        {meta && <span className={cn("shrink-0 text-xs", selected ? "text-court-muted" : "text-muted-foreground")}>{meta}</span>}
       </span>
       <span className="mt-0.5 flex items-center justify-between gap-3">
-        <span className="text-sm text-muted-foreground truncate">{detail}</span>
+        <span className={cn("block truncate text-sm sentence", selected ? "text-court-muted" : unread > 0 ? "text-foreground" : "text-muted-foreground")}>{detail}</span>
         {unread > 0 && (
-          <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold tabular grid place-items-center">
+          <span className="tabular grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-line px-1.5 text-xs font-bold text-line-foreground">
             {unread}
             <span className="sr-only"> unread</span>
           </span>
@@ -237,9 +238,9 @@ const Chat = () => {
 
       <PageHeader title="Chat" compact />
 
-      <main id="main" tabIndex={-1} className="focus:outline-none container mx-auto max-w-6xl px-4 md:px-6 pt-8 pb-6">
+      <main id="main" tabIndex={-1} className="shell py-4 focus:outline-none sm:py-6">
 
-        <div className="grid lg:grid-cols-[20rem_minmax(0,1fr)] border border-border rounded-lg bg-card h-[calc(100dvh-13.5rem)] min-h-[26rem] overflow-hidden">
+        <div className="grid h-[calc(100dvh-10.75rem)] min-h-[26rem] grid-cols-1 overflow-hidden rounded-lg bg-card shadow-sm sm:h-[calc(100dvh-11.75rem)] lg:grid-cols-[22rem_minmax(0,1fr)]">
           {/* Conversation list */}
           <section
             aria-label={showNewChat ? "Start a conversation" : "Conversations"}
@@ -257,17 +258,13 @@ const Chat = () => {
                   <ArrowLeft />
                 </Button>
               )}
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
-                <Input
-                  type="search"
-                  placeholder={showNewChat ? "Search students" : "Search chats"}
-                  aria-label={showNewChat ? "Search students" : "Search chats"}
-                  className="pl-9"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
+              <SearchInput
+                placeholder={showNewChat ? "Search students" : "Search chats"}
+                aria-label={showNewChat ? "Search students" : "Search chats"}
+                className="flex-1"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
               {!showNewChat && (
                 <Button
                   variant="outline"
@@ -306,7 +303,7 @@ const Chat = () => {
                             key={player.id}
                             selected={selectedChatId === player.id}
                             name={player.fullname}
-                            detail={<span className="capitalize">{player.games?.map((g) => g.game.name).join(", ") || "No games added"}</span>}
+                            detail={player.games?.map((g) => g.game.name).join(", ") || "No games added"}
                             onSelect={() => openChatWith(player)}
                           />
                         ))}
@@ -362,7 +359,7 @@ const Chat = () => {
           >
             {hasThread ? (
               <>
-                <div className="flex items-center gap-2 px-3 py-3 border-b border-border min-h-[4.0625rem]">
+                <div className="flex items-center gap-2 px-3 py-3 border-b border-border min-h-[4.0625rem] lg:px-4">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -372,16 +369,16 @@ const Chat = () => {
                   >
                     <ArrowLeft />
                   </Button>
-                  <div className="min-w-0 flex-1 lg:pl-1">
-                    <h2 className="font-semibold truncate">{chatHeaderName}</h2>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-lg font-semibold leading-tight">{chatHeaderName}</h2>
                     {chatHeaderSport && (
-                      <p className="text-sm text-muted-foreground capitalize truncate">{chatHeaderSport}</p>
+                      <p className="truncate text-sm text-muted-foreground sentence">{chatHeaderSport}</p>
                     )}
                   </div>
                   {!blockedByMe && (
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground hover:text-destructive" disabled={setBlocked.isPending}>
+                        <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground can:hover:text-destructive" disabled={setBlocked.isPending}>
                           Block
                         </Button>
                       </AlertDialogTrigger>
@@ -389,13 +386,13 @@ const Chat = () => {
                         <AlertDialogHeader>
                           <AlertDialogTitle>Block {chatHeaderName}?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Neither of you can message the other until you unblock them, and they won't see you under Find players.
+                            Neither of you can message the other until you unblock them, and they won’t see you under Find players.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
                           <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            className={buttonVariants({ variant: "destructive" })}
                             onClick={() => setBlocked.mutate({ id: selectedChatId, blocked: true })}
                           >
                             Block {firstName}
@@ -432,8 +429,8 @@ const Chat = () => {
                           <li key={msg.id} className={cn("flex flex-col max-w-[80%] sm:max-w-[65%]", isSent ? "self-end items-end" : "self-start items-start")}>
                             <p
                               className={cn(
-                                "px-3 py-2 rounded-lg text-sm leading-snug break-words whitespace-pre-line",
-                                isSent ? "bg-primary text-primary-foreground" : "bg-card border border-border",
+                                "max-w-full whitespace-pre-line break-words rounded-lg px-3.5 py-2 leading-snug",
+                                isSent ? "bg-primary text-primary-foreground" : "bg-card shadow-sm",
                                 msg.pending && "opacity-60"
                               )}
                             >
@@ -491,7 +488,7 @@ const Chat = () => {
             ) : (
               <div className="flex-1 grid place-items-center p-6 text-center">
                 <div>
-                  <p className="text-muted-foreground">Pick a chat, or start one with someone you'd like to play with.</p>
+                  <p className="text-muted-foreground">Pick a chat, or start one with someone you’d like to play with.</p>
                   <Button variant="outline" className="mt-4" onClick={() => setShowNewChat(true)}>
                     Start a chat
                   </Button>

@@ -42,8 +42,9 @@ export const formatHour = (hour: number) => {
   return `${h} ${hour < 12 || hour === 24 ? "AM" : "PM"}`;
 };
 
-/** 90 -> "1 hr 30 min", 45 -> "45 min", 120 -> "2 hr" */
+/** 90 -> "1 hr 30 min", 45 -> "45 min", 120 -> "2 hr", and whole days from two days on: 18345 -> "12 days" */
 export const formatMinutes = (minutes: number) => {
+  if (minutes >= 2 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} days`;
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
   if (h === 0) return `${m} min`;

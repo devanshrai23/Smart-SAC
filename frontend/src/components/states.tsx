@@ -5,16 +5,16 @@ import { cn } from "@/lib/utils";
 
 /** An empty list: say what would be here and what to do about it */
 export const EmptyState = ({ title, children, action, className }: { title: string; children?: ReactNode; action?: ReactNode; className?: string }) => (
-  <div className={cn("border border-dashed border-border rounded-lg p-6", className)}>
-    <p className="font-medium">{title}</p>
-    {children && <div className="mt-1 text-sm text-muted-foreground max-w-[60ch]">{children}</div>}
+  <div className={cn("rounded-lg border border-dashed border-input p-6", className)}>
+    <p className="font-semibold">{title}</p>
+    {children && <div className="mt-1 max-w-[60ch] text-muted-foreground">{children}</div>}
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
 
 /** A failed load: what went wrong and a way to retry */
 export const ErrorState = ({
-  title = "Couldn't load this",
+  title = "Couldn’t load this",
   error,
   onRetry,
   className,
@@ -24,10 +24,10 @@ export const ErrorState = ({
   onRetry?: () => void;
   className?: string;
 }) => (
-  <div className={cn("border border-border rounded-lg bg-card p-6 max-w-xl", className)} role="alert">
-    <p className="type-heading text-lg">{title}</p>
+  <div className={cn("max-w-xl rounded-lg border border-destructive bg-card p-6", className)} role="alert">
+    <p className="text-lg font-semibold">{title}</p>
     <p className="mt-1 text-muted-foreground">
-      {error instanceof Error ? error.message : "Check that you're online, then try again."}
+      {error instanceof Error ? error.message : "Check that you’re online, then try again."}
     </p>
     {onRetry && (
       <Button className="mt-4" onClick={onRetry}>
@@ -35,6 +35,13 @@ export const ErrorState = ({
       </Button>
     )}
   </div>
+);
+
+/** What went wrong with a form as a whole, above its fields */
+export const FormError = ({ children }: { children: ReactNode }) => (
+  <p className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm font-medium" role="alert">
+    {children}
+  </p>
 );
 
 export const ListSkeleton = ({ rows = 4, className, rowClassName = "h-12" }: { rows?: number; className?: string; rowClassName?: string }) => (
@@ -48,18 +55,19 @@ export const ListSkeleton = ({ rows = 4, className, rowClassName = "h-12" }: { r
 /** The button under a list that comes a page at a time; nothing once it's all shown */
 export const LoadMore = ({ list }: { list: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown } }) =>
   list.hasNextPage && (
-    <div className="p-3 text-center">
+    <div className="p-4 text-center">
       <Button variant="outline" size="sm" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
         {list.isFetchingNextPage ? "Loading…" : "Load more"}
       </Button>
     </div>
   );
 
-/** Shown while a page's code loads: the court band and a few placeholder rows */
+/** Shown while a page's code loads: the bar, the court and a few placeholder rows */
 export const PageSkeleton = () => (
   <div className="min-h-screen bg-background" aria-busy="true" aria-label="Loading page">
-    <div className="bg-court court-line h-[13.5rem]" />
-    <div className="container mx-auto max-w-6xl px-4 md:px-6 pt-10">
+    <div className="h-16 bg-court-deep" />
+    <div className="h-40 border-b-4 border-line bg-court" />
+    <div className="shell pt-10">
       <ListSkeleton rows={5} />
     </div>
   </div>

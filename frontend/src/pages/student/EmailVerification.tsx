@@ -38,7 +38,7 @@ const EmailVerification = () => {
       toast.success("Email confirmed", { description: "Sign in to get started." });
       navigate("/student-login", { replace: true });
     } catch (error) {
-      setErrors({ token: error instanceof Error ? error.message : "That code didn't work.", ...serverFieldErrors(error) });
+      setErrors({ token: error instanceof Error ? error.message : "That code didn’t work.", ...serverFieldErrors(error) });
     } finally {
       setPending(false);
     }
@@ -55,26 +55,26 @@ const EmailVerification = () => {
       toast.success("New code sent", { description: "Check your email. Codes last 24 hours." });
       setCooldown(RESEND_COOLDOWN);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't send a new code.");
+      toast.error(error instanceof Error ? error.message : "Couldn’t send a new code.");
     }
   };
 
   return (
     <AuthLayout>
       <div className="space-y-3">
-        <h1 className="type-title text-5xl">Check your email</h1>
+        <h1 className="type-title text-5xl sm:text-6xl">Check your email</h1>
         <p className="text-muted-foreground">
           {values.email
             ? `Enter the 6-digit code we sent to ${values.email} and the password you chose.`
             : "Enter your email, the 6-digit code we sent you and the password you chose."}
         </p>
         {(devFallback || import.meta.env.DEV) && (
-          <p className="text-sm text-muted-foreground border-l-4 border-line pl-3">
-            Running locally? If email isn't set up, the code is printed in the backend terminal.
+          <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+            Running locally? If email isn’t set up, the code is printed in the backend terminal.
           </p>
         )}
       </div>
-      <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+      <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
         {!params.get("email") && (
           <Field id="email" label="Email" error={errors.email}>
             <Input {...fieldProps("email", errors.email)} type="email" autoComplete="email" value={values.email} onChange={(e) => setValues({ ...values, email: e.target.value })} />
@@ -89,7 +89,7 @@ const EmailVerification = () => {
             value={values.token}
             onChange={(e) => setValues({ ...values, token: e.target.value.replace(/\D/g, "") })}
             placeholder="123456"
-            className="tabular tracking-[0.3em] text-lg"
+            className="tabular"
             autoFocus
           />
         </Field>
@@ -109,7 +109,7 @@ const EmailVerification = () => {
           <Button type="button" variant="link" className="h-auto p-0" onClick={resend} disabled={cooldown > 0}>
             {cooldown > 0 ? `Send a new code in ${cooldown}s` : "Send a new code"}
           </Button>
-          <Link to="/student-login" className="text-muted-foreground hover:text-foreground">
+          <Link to="/student-login" className="text-link">
             Back to sign in
           </Link>
         </div>

@@ -119,7 +119,7 @@ const Chat = () => {
     mutationFn: (otherUserId: string) => api.post(`/users/mark-messages-read/${otherUserId}`),
     meta: { silent: true },
   });
-  const lastUnreadId = messages?.filter((m) => m.sender !== user?.id && m.status !== "read").at(-1)?.id;
+  const lastUnreadId = messages?.filter((m) => m.sender !== user?.id && m.status !== "read").pop()?.id;
   const threadShown = threadOpen && tabVisible && !thread.isFetching;
   useEffect(() => {
     if (threadShown && selectedChatId && lastUnreadId) markRead(selectedChatId);

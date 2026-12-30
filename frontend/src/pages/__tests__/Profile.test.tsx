@@ -72,7 +72,12 @@ describe("StudentProfile", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Download my data" }));
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(await new Response(file.mock.calls[0][0]).text())).toEqual({ account: { fullname: "Riya Sharma" } });
+    const text = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(file.mock.calls[0][0]);
+    });
+    expect(JSON.parse(String(text))).toEqual({ account: { fullname: "Riya Sharma" } });
   });
 
   it("deletes the account only with the right password, then signs out here", async () => {

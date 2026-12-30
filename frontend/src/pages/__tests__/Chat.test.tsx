@@ -67,7 +67,7 @@ describe("Chat", () => {
     withUnread();
     const { client } = renderPage(<Chat />);
 
-    const row = await screen.findByRole("button", { name: /kabir rao.*2 unread/i });
+    const row = await screen.findByRole("button", { name: /kabir rao.*2 ?unread/i });
     await messageArrives(client);
     expect(timesRead()).toBe(0);
 

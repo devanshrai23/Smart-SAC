@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Jobs only read the code. Actions and scanners are pinned to a hash, because a tag can be moved to other code.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -31,8 +35,10 @@ jobs:
       TEST_DATABASE_URL: postgresql://smartsac:smartsac@localhost:5432/smart_sac_test?schema=public
       DATABASE_URL: postgresql://smartsac:smartsac@localhost:5432/smart_sac_test?schema=public
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -52,8 +58,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -64,12 +72,45 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  security:
+    name: Security (secrets, dependencies, static analysis)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: No secrets in the code or its history
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f `# v8.30.1` \
+            git --redact --no-banner /repo
+      - name: No High or Critical advisories in dependencies
+        if: always()
+        run: |
+          npm audit --prefix backend --audit-level=high
+          npm audit --prefix frontend --audit-level=high
+      - name: Static analysis
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/src" \
+            semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 `# 1.190.0` \
+            semgrep scan --metrics=off --error --severity ERROR \
+            --config p/javascript --config p/typescript --config p/react --config p/nodejs --config p/expressjs \
+            --config p/jwt --config p/sql-injection --config p/security-audit --config p/secrets \
+            --config p/dockerfile --config p/docker-compose --config p/github-actions --config p/nginx
+
   docker:
     name: Docker stack (build, start, back up, restore)
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
+    needs: [backend, frontend, security]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: The stack refuses to start without its secrets
         run: "! docker compose --env-file /dev/null config --quiet"
       - name: Settings for this run

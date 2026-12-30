@@ -9,13 +9,13 @@ import { Field, fieldProps } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const schema = z.object({ email: emailRule, token: otp });
+const schema = z.object({ email: emailRule, token: otp, password: z.string().min(1, "Enter the password you chose") });
 const RESEND_COOLDOWN = 60;
 
 const EmailVerification = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [values, setValues] = useState({ email: params.get("email") ?? "", token: "" });
+  const [values, setValues] = useState({ email: params.get("email") ?? "", token: "", password: "" });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -64,7 +64,9 @@ const EmailVerification = () => {
       <div className="space-y-3">
         <h1 className="type-title text-5xl">Check your email</h1>
         <p className="text-muted-foreground">
-          {values.email ? `Enter the 6-digit code we sent to ${values.email}.` : "Enter your email and the 6-digit code we sent you."}
+          {values.email
+            ? `Enter the 6-digit code we sent to ${values.email} and the password you chose.`
+            : "Enter your email, the 6-digit code we sent you and the password you chose."}
         </p>
         {(devFallback || import.meta.env.DEV) && (
           <p className="text-sm text-muted-foreground border-l-4 border-line pl-3">
@@ -89,6 +91,15 @@ const EmailVerification = () => {
             placeholder="123456"
             className="tabular tracking-[0.3em] text-lg"
             autoFocus
+          />
+        </Field>
+        <Field id="password" label="Password" error={errors.password}>
+          <Input
+            {...fieldProps("password", errors.password)}
+            type="password"
+            autoComplete="current-password"
+            value={values.password}
+            onChange={(e) => setValues({ ...values, password: e.target.value })}
           />
         </Field>
         <Button type="submit" className="w-full" disabled={pending}>

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import jwt from "jsonwebtoken";
-import { app, cookieValue, createStaff, createStudent, prisma, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
+import { app, cookieValue, createStaff, createStudent, nextCode, prisma, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 import { runCleanup } from "../src/jobs/index.js";
 import { env } from "../src/config/env.js";
@@ -79,7 +79,7 @@ describe("sessions", () => {
     const student = await createStudent();
     const agent = await signInStudent(student);
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
-    const { passwordResetToken: token } = await prisma.user.findUnique({ where: { id: student.id } });
+    const token = await nextCode(student.email);
     const reset = await request(app)
       .post("/api/v1/users/reset-password")
       .send({ email: student.email, token, newPassword: "Newpass@1", confirmPassword: "Newpass@1" });

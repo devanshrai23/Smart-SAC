@@ -1,6 +1,8 @@
+import { vi } from "vitest";
 import request from "supertest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/index.js";
+import { logger } from "../src/lib/logger.js";
 import { hashPassword } from "../src/utils/auth.js";
 
 export const PASSWORD = "Test@1234";
@@ -24,7 +26,23 @@ const TABLES = [
   "Admin",
 ];
 
+// Without SMTP the server writes each emailed code to its log, so tests read codes there, like a developer does
+const codesSent = [];
+vi.spyOn(logger, "warn").mockImplementation((fields, message) => {
+  const code = /use this code: (\d{6})$/.exec(message ?? "")?.[1];
+  if (code) codesSent.push({ email: fields.email, code });
+});
+
+/** The next code emailed to `email` that the test hasn't read yet */
+export const nextCode = (email) =>
+  vi.waitFor(() => {
+    const i = codesSent.findIndex((c) => c.email === email);
+    if (i < 0) throw new Error(`no code was emailed to ${email}`);
+    return codesSent.splice(i, 1)[0].code;
+  });
+
 export const resetDatabase = async () => {
+  codesSent.length = 0;
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${TABLES.map((t) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`);
 };
 

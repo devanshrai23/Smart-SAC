@@ -205,6 +205,23 @@ describe("desk tools", () => {
     expect((await desk.get("/api/v1/admin/search?q=")).status).toBe(400);
   });
 
+  it("doesn't show a sign-up nobody confirmed as the student with that roll number", async () => {
+    // Anyone can sign up as someone else; until the code from that inbox is entered it proves nothing
+    const pending = await createStudent({ fullname: "Not Really Them", isVerified: false });
+    const item = await createItem();
+    const desk = await signInStaff(await createStaff());
+
+    const summary = await desk.get(`/api/v1/admin/get-student/${pending.roll_no}`);
+    expect(summary.body.data.student).toBeNull();
+    expect((await desk.get("/api/v1/admin/search").query({ q: "Not Really" })).body.data.students).toEqual([]);
+
+    // The desk can still lend to the roll number, as for a student with no account
+    const lent = await desk.post("/api/v1/admin/lend-equipment").send({ equipmentId: item.id, rollNo: pending.roll_no, durationMinutes: 60 });
+    expect(lent.status).toBe(200);
+    expect(lent.body.data.student).toBeNull();
+    expect((await prisma.loan.findFirst()).userId).toBeNull();
+  });
+
   it("opens any ticket with its timeline", async () => {
     const desk = await signInStaff(await createStaff());
     const agent = await signInStudent(await createStudent());

@@ -43,6 +43,7 @@ const RegisterBody = z
 
 const EmailBody = z.object({ email: v.email });
 const EmailCodeBody = z.object({ email: v.email, token: v.otp });
+const VerifyEmailBody = EmailCodeBody.extend({ password: z.string().min(1, "Enter the password you chose") });
 
 const LoginBody = z.object({
   // Either the account email or the username
@@ -127,7 +128,7 @@ const PageQuery = z.object({ page: v.page });
 // ---------------------------------------------------------------- account
 
 post("/register", { summary: "Create a student account and email a verification code", limiter: authLimiter, body: RegisterBody, tags: ["Auth"] }, user.registerUser);
-post("/verify-email", { summary: "Confirm an email address with its 6-digit code", limiter: authLimiter, body: EmailCodeBody, tags: ["Auth"] }, user.verifyEmail);
+post("/verify-email", { summary: "Confirm an email address with its 6-digit code and the password chosen at sign-up", limiter: authLimiter, body: VerifyEmailBody, tags: ["Auth"] }, user.verifyEmail);
 post("/resend-verification-email", { summary: "Send a new verification code", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.resendVerificationEmail);
 post("/login", { summary: "Sign in with email or username; sets the session cookies", limiter: authLimiter, body: LoginBody, tags: ["Auth"] }, user.loginUser);
 post("/logout", { summary: "Sign out and revoke the refresh token", auth: "user", tags: ["Auth"] }, user.logoutUser);

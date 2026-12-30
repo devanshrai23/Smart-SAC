@@ -84,10 +84,17 @@ export const registerUser = async (req, res) => {
     );
 };
 
+/**
+ * Anyone can sign up with someone else's email. The code proves who reads the inbox and the password proves
+ * it's the person who signed up, so the inbox's owner can't confirm an account whose password a stranger chose.
+ */
 export const verifyEmail = async (req, res) => {
-  const { email, token } = req.body;
+  const { email, token, password } = req.body;
   const userId = await checkCode("verification", email, token);
-  if (!userId) throw new ApiError(400, "That code is wrong or has expired. Ask for a new one.");
+  const pending = userId && (await prisma.user.findUnique({ where: { id: userId }, select: { password: true } }));
+  if (!(await isPasswordCorrect(password, pending?.password))) {
+    throw new ApiError(400, "That code or password is wrong, or the code has expired. Ask for a new code, or sign up again.");
+  }
 
   await prisma.user.update({
     where: { id: userId },

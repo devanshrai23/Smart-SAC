@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { app, createItem, createStaff, createStudent, PASSWORD, prisma, request, resetDatabase, signInStaff, signInStudent } from "./helpers.js";
+import { app, createItem, createStaff, createStudent, nextCode, PASSWORD, prisma, request, resetDatabase, signInStaff, signInStudent } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 import { runCleanup } from "../src/jobs/index.js";
 import { MAX_CODE_ATTEMPTS } from "../src/config/policy.js";
@@ -89,22 +89,59 @@ describe("unconfirmed sign-ups", () => {
   });
 });
 
+describe("confirming an email", () => {
+  const confirm = (body) => request(app).post("/api/v1/users/verify-email").send({ email: registration.email, ...body });
+
+  it("needs the password chosen at sign-up, so a stranger's sign-up can't be confirmed by the inbox's owner", async () => {
+    expect((await register()).status).toBe(201);
+    // Someone else signs up with Riya's email after her, with a password they know
+    expect((await register({ username: "impostor", phone_number: "9000000001", password: "Attacker@1" })).status).toBe(201);
+    await nextCode(registration.email);
+    const newest = await nextCode(registration.email);
+
+    // Riya enters the newest code from her inbox, with the password she chose
+    const res = await confirm({ token: newest, password: registration.password });
+    expect(res.status).toBe(400);
+    expect(await prisma.user.count({ where: { isVerified: true } })).toBe(0);
+    const attacker = await request(app).post("/api/v1/users/login").send({ email: registration.email, password: "Attacker@1" });
+    expect(attacker.status).toBe(403);
+  });
+
+  it("says the same for a wrong code and a wrong password", async () => {
+    await register();
+    const code = await nextCode(registration.email);
+    const wrongToken = await confirm({ token: wrongCode(code), password: registration.password });
+    const wrongPassword = await confirm({ token: code, password: "Another@1" });
+    expect([wrongToken.status, wrongPassword.status]).toEqual([400, 400]);
+    expect(wrongPassword.body).toEqual(wrongToken.body);
+    expect((await confirm({ token: code, password: registration.password })).status).toBe(200);
+  });
+
+  it("asks for the password", async () => {
+    await register();
+    const res = await confirm({ token: await nextCode(registration.email) });
+    expect(res.status).toBe(400);
+    expect(res.body.errors[0].path).toBe("password");
+  });
+});
+
 describe("email codes", () => {
   it(`cancel the verification code after ${MAX_CODE_ATTEMPTS} wrong guesses`, async () => {
     await register();
-    const { emailVerificationToken: code } = await prisma.user.findUnique({ where: { email: registration.email } });
+    const { email, password } = registration;
+    const code = await nextCode(email);
     for (let i = 0; i < MAX_CODE_ATTEMPTS; i += 1) {
-      const res = await request(app).post("/api/v1/users/verify-email").send({ email: registration.email, token: wrongCode(code) });
+      const res = await request(app).post("/api/v1/users/verify-email").send({ email, token: wrongCode(code), password });
       expect(res.status).toBe(400);
     }
-    const right = await request(app).post("/api/v1/users/verify-email").send({ email: registration.email, token: code });
+    const right = await request(app).post("/api/v1/users/verify-email").send({ email, token: code, password });
     expect(right.status).toBe(400);
   });
 
   it("count guesses sent all at once", async () => {
     const student = await createStudent();
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
-    const { passwordResetToken: code } = await prisma.user.findUnique({ where: { id: student.id } });
+    const code = await nextCode(student.email);
     await Promise.all(
       Array.from({ length: MAX_CODE_ATTEMPTS + 3 }, () =>
         request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: wrongCode(code) })
@@ -119,14 +156,14 @@ describe("email codes", () => {
     const student = await createStudent();
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
     const first = await prisma.user.findUnique({ where: { id: student.id } });
-    await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: wrongCode(first.passwordResetToken) });
+    await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: wrongCode(await nextCode(student.email)) });
 
     // Pretend the first code went out two minutes ago, past the resend wait
     await prisma.user.update({ where: { id: student.id }, data: { passwordResetExpires: new Date(first.passwordResetExpires.getTime() - 2 * 60 * 1000) } });
     await request(app).post("/api/v1/users/forgot-password").send({ email: student.email });
     const second = await prisma.user.findUnique({ where: { id: student.id } });
     expect(second.passwordResetAttempts).toBe(0);
-    const ok = await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: second.passwordResetToken });
+    const ok = await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: await nextCode(student.email) });
     expect(ok.status).toBe(200);
   });
 

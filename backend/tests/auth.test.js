@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { app, cookieValue, createStaff, createStudent, prisma, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
+import { app, cookieValue, createStaff, createStudent, nextCode, prisma, request, resetDatabase, signInStaff, signInStudent, PASSWORD } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
 
 const registration = {
@@ -25,10 +25,9 @@ describe("student sign-up", () => {
     expect(early.status).toBe(403);
     expect(early.body.errors[0].code).toBe("EMAIL_NOT_VERIFIED");
 
-    const { emailVerificationToken } = await prisma.user.findUnique({ where: { email: registration.email } });
     const verified = await request(app)
       .post("/api/v1/users/verify-email")
-      .send({ email: registration.email, token: emailVerificationToken });
+      .send({ email: registration.email, token: await nextCode(registration.email), password: registration.password });
     expect(verified.status).toBe(200);
 
     const agent = request.agent(app);
@@ -56,6 +55,14 @@ describe("student sign-up", () => {
     await createStudent({ email: registration.email, roll_no: "IIT2023001" });
     const res = await request(app).post("/api/v1/users/register").send(registration);
     expect(res.status).toBe(409);
+  });
+
+  it("refuses an email longer than an address can be", async () => {
+    const email = `${"a".repeat(260)}@iiita.ac.in`;
+    for (const path of ["users/login", "users/forgot-password", "admin/login", "admin/register"]) {
+      const res = await request(app).post(`/api/v1/${path}`).send({ email, password: PASSWORD });
+      expect([path, res.status]).toEqual([path, 400]);
+    }
   });
 
   it("uses one message for an unknown account and a wrong password", async () => {
@@ -100,19 +107,19 @@ describe("passwords", () => {
   it("resets a forgotten password with email + code, then signs in with the new one", async () => {
     const student = await createStudent();
     expect((await request(app).post("/api/v1/users/forgot-password").send({ email: student.email })).status).toBe(200);
-    const { passwordResetToken } = await prisma.user.findUnique({ where: { id: student.id } });
+    const token = await nextCode(student.email);
 
     const wrongEmail = await request(app)
       .post("/api/v1/users/verify-reset-token")
-      .send({ email: "other@iiita.ac.in", token: passwordResetToken });
+      .send({ email: "other@iiita.ac.in", token });
     expect(wrongEmail.status).toBe(400);
 
-    const check = await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token: passwordResetToken });
+    const check = await request(app).post("/api/v1/users/verify-reset-token").send({ email: student.email, token });
     expect(check.status).toBe(200);
 
     const reset = await request(app)
       .post("/api/v1/users/reset-password")
-      .send({ email: student.email, token: passwordResetToken, newPassword: "Newpass@1", confirmPassword: "Newpass@1" });
+      .send({ email: student.email, token, newPassword: "Newpass@1", confirmPassword: "Newpass@1" });
     expect(reset.status).toBe(200);
 
     const login = await request(app).post("/api/v1/users/login").send({ email: student.email, password: "Newpass@1" });
@@ -145,7 +152,7 @@ describe("staff accounts", () => {
     expect(guess.status).toBe(400);
     expect((await request(app).post("/api/v1/admin/login").send(details)).status).toBe(401);
 
-    const { emailVerificationToken: code } = await prisma.admin.findUnique({ where: { email: details.email } });
+    const code = await nextCode(details.email);
     const confirmed = await request(app).post("/api/v1/admin/confirm-registration").send({ ...details, token: code });
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.data.name).toBe("Desk Staff");
@@ -157,7 +164,7 @@ describe("staff accounts", () => {
     const desk = await signInStaff(staff);
     expect((await request(app).post("/api/v1/admin/register").send({ email: staff.email })).status).toBe(200);
 
-    const { emailVerificationToken: code } = await prisma.admin.findUnique({ where: { email: staff.email } });
+    const code = await nextCode(staff.email);
     const reset = await request(app)
       .post("/api/v1/admin/confirm-registration")
       .send({ name: "Desk Staff", email: staff.email, password: "Changed@123", token: code });

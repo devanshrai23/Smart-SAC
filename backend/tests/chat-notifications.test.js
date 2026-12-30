@@ -7,6 +7,13 @@ import { DAY, MESSAGES_PAGE_SIZE, NOTIFICATION_RETENTION_DAYS } from "../src/con
 beforeEach(resetDatabase);
 afterAll(disconnectDB);
 
+it("won't send a message to a sign-up nobody confirmed", async () => {
+  const pending = await createStudent({ isVerified: false });
+  const agent = await signInStudent(await createStudent());
+  const res = await agent.post("/api/v1/users/send-message").send({ receiverId: pending.id, content: "Hello" });
+  expect(res.status).toBe(404);
+});
+
 /** `count` messages between a and b, alternating, one second apart, oldest first */
 const seedConversation = async (a, b, count) => {
   const start = Date.now() - count * 1000;

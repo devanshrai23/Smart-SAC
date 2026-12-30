@@ -1,5 +1,5 @@
 import express from "express";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createRoutes } from "../src/lib/route.js";
 import { errorHandler } from "../src/middlewares/error.middleware.js";
@@ -64,6 +64,16 @@ describe("sign-in rate limit", () => {
     for (let i = 0; i < 120; i += 1) answers.push(await signIn(app, "iit2023001@iiita.ac.in", { ip: `198.51.100.${i}` }));
     expect(answers.filter((status) => status === 200)).toHaveLength(100);
     expect(await signIn(app, "iit2023002@iiita.ac.in", { ip: "198.51.100.1" })).toBe(200);
+  });
+
+  it("keeps nothing of what a visitor typed, however long it is", async () => {
+    const app = signInApp();
+    const stored = vi.spyOn(Map.prototype, "set");
+    await signIn(app, "x".repeat(90_000));
+    const keys = stored.mock.calls.map(([key]) => key).filter((key) => typeof key === "string");
+    stored.mockRestore();
+    expect(keys.length).toBeGreaterThan(0);
+    expect(Math.max(...keys.map((key) => key.length))).toBeLessThan(100);
   });
 
   it("counts one IPv6 network as one address", async () => {

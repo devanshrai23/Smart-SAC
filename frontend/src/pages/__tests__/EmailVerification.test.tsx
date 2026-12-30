@@ -10,6 +10,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
+vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({ enter: vi.fn() }) }));
+
 describe("EmailVerification", () => {
   beforeEach(() => vi.mocked(api.post).mockReset());
 

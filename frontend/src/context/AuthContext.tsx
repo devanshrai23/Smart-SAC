@@ -14,6 +14,8 @@ interface AuthContextValue {
   isLoading: boolean;
   /** Sign in; throws ApiError (with field errors or a code) so the form can show it */
   login: (kind: AccountKind, credentials: { email: string; password: string }) => Promise<void>;
+  /** Go in as the account the server just signed in, e.g. with Google */
+  enter: (kind: AccountKind) => Promise<void>;
   logout: () => Promise<void>;
   /** Forget the account here when the server already ended the session, e.g. after deleting the account */
   signedOut: () => void;
@@ -124,9 +126,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => onSessionExpired(null);
   }, [authType, clear, navigate]);
 
-  const login = useCallback(
-    async (kind: AccountKind, credentials: { email: string; password: string }) => {
-      await api.post(kind === "student" ? "/users/login" : "/admin/login", credentials);
+  /** Load the account the server just signed in, and go to its page */
+  const enter = useCallback(
+    async (kind: AccountKind) => {
       if (!(await tryKind(kind))) throw new Error("Signed in, but couldn’t load your account. Refresh the page.");
       const next = new URLSearchParams(locationRef.current.search).get("next");
       const home = kind === "student" ? "/student/dashboard" : "/admin/dashboard";
@@ -135,6 +137,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       navigate(safeNext ?? home, { replace: true });
     },
     [navigate, tryKind]
+  );
+
+  const login = useCallback(
+    async (kind: AccountKind, credentials: { email: string; password: string }) => {
+      await api.post(kind === "student" ? "/users/login" : "/admin/login", credentials);
+      await enter(kind);
+    },
+    [enter]
   );
 
   const signedOut = useCallback(() => {
@@ -163,8 +173,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [authType, tryKind]);
 
   const value = useMemo(
-    () => ({ user, admin, authType, isLoading, login, logout, signedOut, reload }),
-    [user, admin, authType, isLoading, login, logout, signedOut, reload]
+    () => ({ user, admin, authType, isLoading, login, enter, logout, signedOut, reload }),
+    [user, admin, authType, isLoading, login, enter, logout, signedOut, reload]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

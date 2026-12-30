@@ -98,6 +98,10 @@ export interface CurrentStudent {
   standing: Standing;
   reservation: { id: string; name: string; reservedUntil: string } | null;
   roomBookings: RoomBookingSummary[];
+  /** A Google account can sign in as this student */
+  googleConnected: boolean;
+  /** False for students who signed up with Google and never set a password */
+  hasPassword: boolean;
 }
 
 export interface StaffMember {
@@ -227,7 +231,8 @@ export type NotificationType =
   | "ticket_reply"
   | "announcement"
   | "room_booking_soon"
-  | "room_booking_cancelled";
+  | "room_booking_cancelled"
+  | "google_connected";
 
 export interface AppNotification {
   id: string;

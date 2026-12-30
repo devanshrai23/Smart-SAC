@@ -49,18 +49,28 @@ export const otp = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code");
 const required = (label: string, max: number) =>
   z.string().trim().min(1, `${label} is required`).max(max, `${label} is at most ${max} characters`);
 
+const newStudent = {
+  fullname: required("Full name", 80),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, "Usernames are at least 3 characters")
+    .max(30, "Usernames are at most 30 characters")
+    .regex(/^[a-z0-9_.]+$/, "Use only letters, numbers, dots and underscores"),
+  phone_number: phone,
+};
+
+/** A sign-up with Google: no password, and the roll number comes from the email */
+export const googleSignUpSchema = z.object({
+  ...newStudent,
+  email: iiitaEmail.refine((v) => rollNoFromEmail(v) !== null, "Use your student email, your roll number @iiita.ac.in"),
+});
+
 export const registerSchema = z
   .object({
-    fullname: required("Full name", 80),
-    username: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .min(3, "Usernames are at least 3 characters")
-      .max(30, "Usernames are at most 30 characters")
-      .regex(/^[a-z0-9_.]+$/, "Use only letters, numbers, dots and underscores"),
+    ...newStudent,
     email: iiitaEmail,
-    phone_number: phone,
     roll_no: rollNo,
     password,
     confirmPassword: z.string(),

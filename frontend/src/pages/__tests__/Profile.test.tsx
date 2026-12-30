@@ -31,6 +31,8 @@ const me: CurrentStudent = {
   standing: { rollNo: "IIT2023042", lateReturns: 0, windowDays: 30, limit: 3, graceMinutes: 10, blocked: false, reason: null, blockedUntil: null, message: null, overdue: [] },
   reservation: null,
   roomBookings: [],
+  googleConnected: false,
+  hasPassword: true,
 };
 
 describe("StudentProfile", () => {
@@ -78,6 +80,49 @@ describe("StudentProfile", () => {
       reader.readAsText(file.mock.calls[0][0]);
     });
     expect(JSON.parse(String(text))).toEqual({ account: { fullname: "Riya Sharma" } });
+  });
+
+  it("connects Google only with the password, and disconnects it", async () => {
+    const tables = { "/users/get-games": [], "/users/get-conversations": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } };
+    const show = (googleConnected: boolean) => vi.mocked(api.get).mockImplementation(answer({ ...tables, "/users/current-user": { ...me, googleConnected } }) as typeof api.get);
+    const assign = vi.fn();
+    vi.stubGlobal("location", { assign });
+    show(false);
+    vi.mocked(api.post)
+      .mockReset()
+      .mockRejectedValueOnce(new ApiError(400, "Your password is wrong.", [{ path: "password", message: "Your password is wrong." }]))
+      .mockResolvedValueOnce({ url: "https://accounts.google.com/x" });
+    const { client } = renderPage(<StudentProfile />);
+
+    const google = within(await screen.findByRole("region", { name: "Google sign-in" }));
+    await userEvent.type(google.getByLabelText("Password"), "Wrong@123");
+    await userEvent.click(google.getByRole("button", { name: "Continue with Google" }));
+    expect(await google.findByText("Your password is wrong.")).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+
+    await userEvent.click(google.getByRole("button", { name: "Continue with Google" }));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("https://accounts.google.com/x"));
+    expect(api.post).toHaveBeenLastCalledWith("/users/start-google-connect", { password: "Wrong@123" });
+    vi.unstubAllGlobals();
+
+    show(true);
+    await client.invalidateQueries();
+    const disconnect = await google.findByRole("button", { name: "Disconnect Google" });
+    vi.mocked(api.post).mockResolvedValueOnce({});
+    show(false);
+    await userEvent.click(disconnect);
+    expect(api.post).toHaveBeenLastCalledWith("/users/disconnect-google");
+    expect(await google.findByLabelText("Password")).toHaveValue("");
+  });
+
+  it("shows a student without a password how to set one, and no way to lock themselves out", async () => {
+    const data = { ...me, googleConnected: true, hasPassword: false };
+    vi.mocked(api.get).mockImplementation(
+      answer({ "/users/current-user": data, "/users/get-games": [], "/users/get-conversations": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } }) as typeof api.get
+    );
+    renderPage(<StudentProfile />);
+    expect(await screen.findByRole("link", { name: "set one by email" })).toHaveAttribute("href", "/forgot-password");
+    expect(screen.queryByRole("button", { name: /disconnect google|delete my account|change password/i })).not.toBeInTheDocument();
   });
 
   it("deletes the account only with the right password, then signs out here", async () => {

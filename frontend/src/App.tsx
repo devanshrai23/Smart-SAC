@@ -18,6 +18,8 @@ const NotFound = lazy(() => import("@/pages/NotFound"));
 const AllAnnouncements = lazy(() => import("@/pages/AllAnnouncements"));
 const StudentLogin = lazy(() => import("@/pages/student/StudentLogin"));
 const StudentRegister = lazy(() => import("@/pages/student/StudentRegister"));
+const GoogleCallback = lazy(() => import("@/pages/student/GoogleCallback"));
+const GoogleSignUp = lazy(() => import("@/pages/student/GoogleSignUp"));
 const EmailVerification = lazy(() => import("@/pages/student/EmailVerification"));
 const ForgotPassword = lazy(() => import("@/pages/student/ForgotPassword"));
 const AdminLogin = lazy(() => import("@/pages/admin/AdminLogin"));
@@ -78,6 +80,8 @@ const App = () => (
                   <Route path="/announcements" element={<AllAnnouncements />} />
                   <Route path="/student-login" element={<StudentLogin />} />
                   <Route path="/student-register" element={<StudentRegister />} />
+                  <Route path="/google-callback" element={<GoogleCallback />} />
+                  <Route path="/google-sign-up" element={<GoogleSignUp />} />
                   <Route path="/verify-email" element={<EmailVerification />} />
                   <Route path="/forgot-password" element={<ForgotPassword />} />
                   <Route path="/admin/login" element={<AdminLogin />} />

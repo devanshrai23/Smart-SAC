@@ -10,6 +10,7 @@ Developed as a DBMS group project.
 
 ### Students
 - **Sign up with an institute email.** Only student addresses (`<roll number>@iiita.ac.in`); the email is confirmed with a 6-digit code before the first sign-in. The roll number comes from a student email (`iit2023001@…` is `IIT2023001`) and can't be changed afterwards, because loans and borrowing blocks are kept by it.
+- **Continue with Google.** Students can sign up and sign in with their own Gmail, without a password. The first time, a code to the institute email confirms who they are. Students who already have a password connect Gmail on the Profile page.
 - **Equipment rack.** Every item with its state: free, held, out (with when it's due back) or broken. Students never see who has an item. Updates live.
 - **Reservations.** Hold a free item for 15 minutes, one at a time, then collect it at the desk. Reminders before a hold ends.
 - **Due times and reminders.** Each loan has a due time; students get a reminder 15 minutes before and a notice if it goes overdue, in the app and by email.
@@ -40,7 +41,7 @@ Developed as a DBMS group project.
 | Frontend | React 18, TypeScript (strict), Vite, Tailwind CSS, shadcn/ui on Radix, TanStack Query, Zod, Recharts |
 | Backend | Node.js 24, Express 5, Prisma 7 with PostgreSQL 16, Zod validation, OpenAPI docs (Swagger UI), pino logs, node-cron |
 | Live updates | Server-Sent Events (`GET /api/v1/events`) |
-| Auth | httpOnly JWT cookies; one session per device with rotating, hashed refresh tokens; separate student and staff roles |
+| Auth | Institute email and password, or a connected Google account; httpOnly JWT cookies; one session per device with rotating, hashed refresh tokens; separate student and staff roles |
 | Quality | Vitest + Supertest (backend, against a real database), Vitest + Testing Library (frontend), ESLint, GitHub Actions |
 | Operations | Docker images, docker-compose for the full stack, Prisma migrations, optional Sentry on both ends |
 
@@ -89,6 +90,14 @@ npm run dev                   # http://localhost:5173
 Leave `EMAIL_USER` / `EMAIL_PASS` empty and verification and reset codes are printed in the backend log instead of emailed. For real email with Gmail, use an [App Password](https://support.google.com/accounts/answer/185833).
 
 Due-time emails are sent only with `NODE_ENV=production`; anywhere else the log says one was skipped. The demo students have real-looking `@iiita.ac.in` addresses, so leave the SMTP settings empty on any production server with demo data.
+
+### Google sign-in (optional)
+"Continue with Google" needs a free client from [Google Cloud](https://console.cloud.google.com/auth/clients). Without one, the button says it isn't set up, and the college email works as always.
+
+1. Make a project, and set up its consent screen with the audience **External**.
+2. Make a client of the type **Web application**. Under **Authorized redirect URIs**, add the web app's address with `/google-callback`: `http://localhost:5173/google-callback` for development, `http://localhost:8080/google-callback` for the Docker stack, and the `https://` address of the real site.
+3. Put the client's ID and secret in `backend/.env` (`.env` for the Docker stack) as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and restart the API. Google shows the secret only once.
+4. Publish the app under **Audience**. Until then, only the test users you list there can sign in, 100 at most.
 
 ### Staff accounts
 Staff aren't created through sign-up. Add the email to `ADMIN_EMAILS` in `backend/.env`, then register at `/admin/register`: a 6-digit code goes to that address, and the password is set only with it. Staff who forget their password use the same page: the code sets a new one and signs out every device. Removing an email from the list signs that account out and stops it signing in again.

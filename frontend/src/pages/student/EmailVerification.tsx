@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import { email as emailRule, otp, serverFieldErrors, validate, type FieldErrors } from "@/lib/schemas";
 import { z } from "zod";
@@ -15,6 +16,9 @@ const RESEND_COOLDOWN = 60;
 const EmailVerification = () => {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { enter } = useAuth();
+  // A sign-up with Google has no password, and the code signs the student in
+  const google = params.get("google") === "1";
   const [values, setValues] = useState({ email: params.get("email") ?? "", token: "", password: "" });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
@@ -29,11 +33,17 @@ const EmailVerification = () => {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const result = validate(schema, values);
+    const result = validate(google ? schema.omit({ password: true }) : schema, values);
     setErrors(result.errors ?? {});
     if (!result.data) return;
     setPending(true);
     try {
+      if (google) {
+        await api.post("/users/google-verify-email", result.data);
+        await enter("student");
+        toast.success("Your account is ready", { description: "Next time, choose Continue with Google." });
+        return;
+      }
       await api.post("/users/verify-email", result.data);
       toast.success("Email confirmed", { description: "Sign in to get started." });
       navigate("/student-login", { replace: true });
@@ -65,7 +75,7 @@ const EmailVerification = () => {
         <h1 className="type-title text-5xl sm:text-6xl">Check your email</h1>
         <p className="text-muted-foreground">
           {values.email
-            ? `Enter the 6-digit code we sent to ${values.email} and the password you chose.`
+            ? `Enter the 6-digit code we sent to ${values.email}${google ? "." : " and the password you chose."}`
             : "Enter your email, the 6-digit code we sent you and the password you chose."}
         </p>
         {(devFallback || import.meta.env.DEV) && (
@@ -93,15 +103,17 @@ const EmailVerification = () => {
             autoFocus
           />
         </Field>
-        <Field id="password" label="Password" error={errors.password}>
-          <Input
-            {...fieldProps("password", errors.password)}
-            type="password"
-            autoComplete="current-password"
-            value={values.password}
-            onChange={(e) => setValues({ ...values, password: e.target.value })}
-          />
-        </Field>
+        {!google && (
+          <Field id="password" label="Password" error={errors.password}>
+            <Input
+              {...fieldProps("password", errors.password)}
+              type="password"
+              autoComplete="current-password"
+              value={values.password}
+              onChange={(e) => setValues({ ...values, password: e.target.value })}
+            />
+          </Field>
+        )}
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Confirming…" : "Confirm email"}
         </Button>

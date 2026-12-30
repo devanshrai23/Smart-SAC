@@ -48,6 +48,7 @@ The app looks like the place: an indoor court seen from above. The header is the
 | `EquipmentRack` | The student's view of the equipment |
 | `DeskRow`, `HoldQueue` | Something that waits on the desk: the time large, then the item, the student and the action |
 | `TicketRow`, `TicketTimeline` | Tickets, for students and staff |
+| `GoogleButton` | Google sign-in. Google sets its words and the colours of its logo |
 | `EmptyState`, `ErrorState`, `ListSkeleton` | Nothing yet, a failed load, loading |
 | `.text-link`, `.hit` | Links in text, and a finger-sized area around small controls |
 

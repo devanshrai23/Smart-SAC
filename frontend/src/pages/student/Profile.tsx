@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
+import { goToGoogle } from "@/lib/google";
 import { qk } from "@/lib/queryKeys";
 import { formatClock, formatDayClock, formatDue } from "@/lib/format";
 import { changePasswordSchema, profileSchema, serverFieldErrors, validate, type FieldErrors } from "@/lib/schemas";
@@ -12,6 +13,7 @@ import { useAuth } from "@/context/AuthContext";
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { Field, fieldProps } from "@/components/Field";
+import GoogleButton from "@/components/GoogleButton";
 import { ErrorState, ListSkeleton } from "@/components/states";
 import {
   AlertDialog,
@@ -105,6 +107,56 @@ const ChangePassword = () => {
   );
 };
 
+/** Connect a Google account, once and with the password, so it can sign in from then on */
+const GoogleSignIn = ({ connected, hasPassword }: { connected: boolean; hasPassword: boolean }) => {
+  const queryClient = useQueryClient();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string>();
+  const connect = useMutation({
+    mutationFn: () => goToGoogle("/users/start-google-connect", { password }),
+    meta: { silent: true },
+    onError: (e) => setError(serverFieldErrors(e).password ?? (e instanceof Error ? e.message : "Couldn’t reach Google. Try again.")),
+  });
+  const disconnect = useMutation({
+    mutationFn: () => api.post("/users/disconnect-google"),
+    onSuccess: () => {
+      toast.success("Google account disconnected");
+      return queryClient.invalidateQueries({ queryKey: qk.me });
+    },
+  });
+
+  if (connected) {
+    return (
+      <>
+        <p className="text-muted-foreground max-w-prose">Your Google account can sign in here. Resetting a forgotten password disconnects it.</p>
+        {/* Without a password, Google is the only way in */}
+        {hasPassword && (
+          <Button variant="outline" className="mt-4" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>
+            {disconnect.isPending ? "Disconnecting…" : "Disconnect Google"}
+          </Button>
+        )}
+      </>
+    );
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!password) return setError("Enter your password");
+    setError(undefined);
+    connect.mutate();
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4 max-w-md" noValidate>
+      <p className="text-muted-foreground">Connect your Gmail account once. After that, it signs you in without the password.</p>
+      <Field id="googlePassword" label="Password" error={error}>
+        <Input type="password" autoComplete="current-password" {...fieldProps("googlePassword", error)} value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Field>
+      <GoogleButton type="submit" disabled={connect.isPending} />
+    </form>
+  );
+};
+
 /** Save everything the SAC keeps about this student as a file */
 const DownloadData = () => {
   const download = useMutation({
@@ -132,7 +184,7 @@ const DownloadData = () => {
 };
 
 /** Delete the account after the password is confirmed; the server signs out every device */
-const DeleteAccount = () => {
+const DeleteAccount = ({ hasPassword }: { hasPassword: boolean }) => {
   const { signedOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -159,37 +211,47 @@ const DeleteAccount = () => {
       <p className="text-muted-foreground mb-4 max-w-prose">
         Your messages, tickets, room bookings and notifications are deleted. The desk keeps your loan record under your roll number.
       </p>
-      <AlertDialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          setPassword("");
-          setError(undefined);
-        }}
-      >
-        <AlertDialogTrigger asChild>
-          <Button variant="outline" className="text-destructive">
-            Delete my account
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <form onSubmit={submit} className="space-y-4" noValidate>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete your account?</AlertDialogTitle>
-              <AlertDialogDescription>This can’t be undone. Enter your password to confirm.</AlertDialogDescription>
-            </AlertDialogHeader>
-            <Field id="deletePassword" label="Password" error={error}>
-              <Input type="password" autoComplete="current-password" {...fieldProps("deletePassword", error)} value={password} onChange={(e) => setPassword(e.target.value)} />
-            </Field>
-            <AlertDialogFooter>
-              <AlertDialogCancel type="button">Keep my account</AlertDialogCancel>
-              <Button type="submit" variant="destructive" disabled={remove.isPending}>
-                {remove.isPending ? "Deleting…" : "Delete account"}
-              </Button>
-            </AlertDialogFooter>
-          </form>
-        </AlertDialogContent>
-      </AlertDialog>
+      {hasPassword ? (
+        <AlertDialog
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            setPassword("");
+            setError(undefined);
+          }}
+        >
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" className="text-destructive">
+              Delete my account
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <form onSubmit={submit} className="space-y-4" noValidate>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+                <AlertDialogDescription>This can’t be undone. Enter your password to confirm.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <Field id="deletePassword" label="Password" error={error}>
+                <Input type="password" autoComplete="current-password" {...fieldProps("deletePassword", error)} value={password} onChange={(e) => setPassword(e.target.value)} />
+              </Field>
+              <AlertDialogFooter>
+                <AlertDialogCancel type="button">Keep my account</AlertDialogCancel>
+                <Button type="submit" variant="destructive" disabled={remove.isPending}>
+                  {remove.isPending ? "Deleting…" : "Delete account"}
+                </Button>
+              </AlertDialogFooter>
+            </form>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : (
+        <p>
+          Deleting needs a password.{" "}
+          <Link to="/forgot-password" className="text-link">
+            Set one by email
+          </Link>{" "}
+          first.
+        </p>
+      )}
     </>
   );
 };
@@ -519,7 +581,28 @@ const StudentProfile = () => {
                 Password
               </h2>
               <div className="min-w-0 max-w-3xl">
-                <ChangePassword />
+                {data.hasPassword ? (
+                  <ChangePassword />
+                ) : (
+                  <p className="text-muted-foreground max-w-prose">
+                    You sign in with Google, so you have no password. You can{" "}
+                    <Link to="/forgot-password" className="text-link">
+                      set one by email
+                    </Link>
+                    . That signs out every device and disconnects Google.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
+          {!editMode && (
+            <section aria-labelledby="google-heading" className="part">
+              <h2 id="google-heading" className="type-heading text-3xl">
+                Google sign-in
+              </h2>
+              <div className="min-w-0 max-w-3xl">
+                <GoogleSignIn key={String(data.googleConnected)} connected={data.googleConnected} hasPassword={data.hasPassword} />
               </div>
             </section>
           )}
@@ -541,7 +624,7 @@ const StudentProfile = () => {
                 Delete account
               </h2>
               <div className="min-w-0 max-w-3xl">
-                <DeleteAccount />
+                <DeleteAccount hasPassword={data.hasPassword} />
               </div>
             </section>
           )}

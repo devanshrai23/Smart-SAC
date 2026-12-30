@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api, isApiError } from "@/lib/api";
 import { serverFieldErrors, studentLoginSchema, validate, type FieldErrors } from "@/lib/schemas";
 import AuthLayout from "@/components/AuthLayout";
+import ContinueWithGoogle from "@/components/ContinueWithGoogle";
 import { Field, fieldProps } from "@/components/Field";
 import { FormError } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,7 @@ const StudentLogin = () => {
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Signing in…" : "Sign in"}
         </Button>
+        <ContinueWithGoogle />
         <p className="text-sm">
           New to Smart SAC?{" "}
           <Link to="/student-register" className="text-link">

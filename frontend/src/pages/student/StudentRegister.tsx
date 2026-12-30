@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { registerSchema, rollNoFromEmail, serverFieldErrors, validate, type FieldErrors } from "@/lib/schemas";
 import AuthLayout from "@/components/AuthLayout";
+import ContinueWithGoogle from "@/components/ContinueWithGoogle";
 import { Field, fieldProps } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +52,10 @@ const StudentRegister = () => {
     <AuthLayout wide>
       <div className="space-y-3">
         <h1 className="type-title text-5xl sm:text-6xl">Create your account</h1>
-        <p className="text-muted-foreground">Use your @iiita.ac.in email. We’ll send a code to confirm it.</p>
+        <p className="text-muted-foreground">Use your Gmail, or your @iiita.ac.in email with a password.</p>
+      </div>
+      <div className="mt-8 border-b border-border pb-8">
+        <ContinueWithGoogle />
       </div>
       <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
         <div className="grid gap-4 sm:grid-cols-2">

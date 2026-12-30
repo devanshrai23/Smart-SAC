@@ -68,6 +68,7 @@ it("sends no address, account, typed text or roll number to Sentry", () => {
   const event = {
     message: "boom",
     user: { ip_address: "203.0.113.5" },
+    breadcrumbs: [{ category: "http", data: { "http.query": "?q=Riya" } }],
     request: {
       method: "POST",
       url: "http://sac.example.org/api/v1/admin/get-student/IIT2023042?q=Riya",

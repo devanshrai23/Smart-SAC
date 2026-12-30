@@ -5,6 +5,8 @@ import { loggedPath } from "./logger.js";
 /** What Sentry gets: the error and the route, not who sent the request or what was in it */
 export const withoutPersonalData = (event) => {
   delete event.user;
+  // Earlier requests, other people's too, with their query strings
+  delete event.breadcrumbs;
   if (event.request) {
     const { method, url } = event.request;
     event.request = { method, ...(url && { url: loggedPath(new URL(url, "http://localhost").pathname) }) };

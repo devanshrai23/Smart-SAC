@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { app, cookieValue, createStaff, createStudent, nextCode, prisma, request, resetDatabase, settle, signInStaff, signInStudent, unreadCodes, PASSWORD } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";

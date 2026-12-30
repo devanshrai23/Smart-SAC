@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 import { app, createStaff, createStudent, PASSWORD, prisma, request, resetDatabase } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
+import { isPasswordCorrect } from "../src/utils/auth.js";
 
 // The real hash cost, which the other tests lower
 vi.unmock("../src/config/policy.js");
@@ -20,6 +21,19 @@ describe("stored passwords", () => {
     expect((await signUp(longest + "y")).status).toBe(400);
     expect((await signUp(longest)).status).toBe(201);
     expect(bcrypt.getRounds((await prisma.user.findFirst()).password)).toBe(12);
+  });
+
+  it("are checked off the main thread, so many sign-ins at once don't stop the API for everyone", async () => {
+    let longest = 0;
+    let last = performance.now();
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 10);
+    await Promise.all(Array.from({ length: 16 }, () => isPasswordCorrect("Wrong@1234", undefined)));
+    clearInterval(beat);
+    // On the main thread this was over 1,500 ms
+    expect(longest).toBeLessThan(500);
   });
 
   it.each([

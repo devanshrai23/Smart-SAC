@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import bcrypt from "bcryptjs";
+import bcrypt from "bcrypt";
 import { randomInt, randomUUID } from "crypto";
 import { env } from "../config/env.js";
 import { PASSWORD_HASH_COST } from "../config/policy.js";

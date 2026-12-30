@@ -176,19 +176,20 @@ describe("staff accounts", () => {
   });
 
   it("sets the password only with the code emailed to the staff address", async () => {
-    const details = { name: "Desk Staff", email: "desk@iiita.ac.in", password: "Strong@123" };
+    const credentials = { email: "desk@iiita.ac.in", password: "Strong@123" };
+    const details = { name: "Desk Staff", ...credentials };
     expect((await request(app).post("/api/v1/admin/register").send({ email: details.email })).status).toBe(200);
 
     // Someone who knows the listed email but can't read its inbox gets nowhere
     const guess = await request(app).post("/api/v1/admin/confirm-registration").send({ ...details, token: "000000" });
     expect(guess.status).toBe(400);
-    expect((await request(app).post("/api/v1/admin/login").send(details)).status).toBe(401);
+    expect((await request(app).post("/api/v1/admin/login").send(credentials)).status).toBe(401);
 
     const code = await nextCode(details.email);
     const confirmed = await request(app).post("/api/v1/admin/confirm-registration").send({ ...details, token: code });
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.data.name).toBe("Desk Staff");
-    expect((await request(app).post("/api/v1/admin/login").send(details)).status).toBe(200);
+    expect((await request(app).post("/api/v1/admin/login").send(credentials)).status).toBe(200);
   });
 
   it("resets a forgotten staff password with the emailed code and signs out every device", async () => {

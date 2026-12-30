@@ -169,8 +169,7 @@ docker exec smart-sac-postgres psql -U smartsac -d postgres -c "CREATE DATABASE 
 
 ## API
 
-Every route is validated with Zod, and the same schemas generate the OpenAPI document:
-Both are served only outside production:
+Every route is validated with Zod, and the same schemas generate the OpenAPI document (not served in production):
 
 - Swagger UI: `http://localhost:8000/api/docs`
 - OpenAPI JSON: `http://localhost:8000/api/openapi.json`

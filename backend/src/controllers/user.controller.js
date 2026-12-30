@@ -5,7 +5,7 @@ import { publish } from "../lib/events.js";
 import { deliverAccountExists, deliverCode } from "../utils/mail.js";
 import { inBackground } from "../lib/background.js";
 import { USER_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
-import { cookieOptions, hashPassword, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
+import { cookieOptions, hashPassword, isOldHash, isPasswordCorrect, normalizeRollNo, ROLES } from "../utils/auth.js";
 import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
 import { getStanding } from "../services/standing.service.js";
 import { listEquipmentForStudent } from "../services/equipment.service.js";
@@ -146,6 +146,10 @@ export const loginUser = async (req, res) => {
     ]);
   }
 
+  if (isOldHash(user.password)) {
+    // Only if it's still the same one: a password change may have come first
+    await prisma.user.updateMany({ where: { id: user.id, password: user.password }, data: { password: await hashPassword(password) } });
+  }
   const { accessToken, refreshToken } = await startSession(user, ROLES.USER);
   return res
     .status(200)
@@ -341,13 +345,31 @@ export const dashboardDetails = async (req, res) => {
 
 // ---------------------------------------------------------------- players and chat
 
+/** One page of other students by name. Someone who blocked this student isn't listed. */
 export const getAllPlayers = async (req, res) => {
+  const { page, limit, q, game } = req.query;
+  const me = req.user.id;
   const players = await prisma.user.findMany({
-    where: { id: { not: req.user.id }, isVerified: true },
-    orderBy: { fullname: "asc" },
-    select: { id: true, fullname: true, games: { include: { game: { select: { id: true, name: true } } } } },
+    where: {
+      id: { not: me },
+      isVerified: true,
+      blocksMade: { none: { blockedId: me } },
+      ...(q && { fullname: { contains: q, mode: "insensitive" } }),
+      ...(game && { games: { some: { game: { name: game } } } }),
+    },
+    orderBy: [{ fullname: "asc" }, { id: "asc" }],
+    skip: (page - 1) * limit,
+    take: limit,
+    select: {
+      id: true,
+      fullname: true,
+      games: { include: { game: { select: { id: true, name: true } } } },
+      blocksReceived: { where: { blockerId: me }, select: { blockerId: true } },
+    },
   });
-  return res.status(200).json(new ApiResponse(200, players, "Players"));
+  return res.status(200).json(
+    new ApiResponse(200, players.map(({ blocksReceived, ...player }) => ({ ...player, blockedByMe: blocksReceived.length > 0 })), "Players")
+  );
 };
 
 export const getGames = async (req, res) => {
@@ -363,12 +385,32 @@ export const sendMessage = async (req, res) => {
   const receiver = await prisma.user.findUnique({ where: { id: receiverId, isVerified: true }, select: { id: true } });
   if (!receiver) throw new ApiError(404, "That student doesn't exist.");
 
+  const blocks = await prisma.studentBlock.findMany({
+    where: { OR: [{ blockerId: senderId, blockedId: receiverId }, { blockerId: receiverId, blockedId: senderId }] },
+  });
+  if (blocks.some((b) => b.blockerId === senderId)) throw new ApiError(403, "You blocked this student. Unblock them in Chat to send a message.");
+  if (blocks.length > 0) throw new ApiError(403, "You can't message this student.");
+
   const message = await prisma.message.create({ data: { senderId, receiverId, content, status: "sent" } });
   publish("message.new", { messageId: message.id, senderId, receiverId }, { users: [senderId, receiverId] });
 
   return res.status(201).json(
     new ApiResponse(201, { id: message.id, sender: senderId, content: message.content, createdAt: message.createdAt, status: message.status }, "Sent")
   );
+};
+
+export const blockStudent = async (req, res) => {
+  const pair = { blockerId: req.user.id, blockedId: req.params.studentId };
+  if (pair.blockerId === pair.blockedId) throw new ApiError(400, "You can't block yourself.");
+  const student = await prisma.user.findUnique({ where: { id: pair.blockedId, isVerified: true }, select: { id: true } });
+  if (!student) throw new ApiError(404, "That student doesn't exist.");
+  await prisma.studentBlock.createMany({ data: [pair], skipDuplicates: true });
+  return res.status(200).json(new ApiResponse(200, { blocked: true }, "Blocked"));
+};
+
+export const unblockStudent = async (req, res) => {
+  await prisma.studentBlock.deleteMany({ where: { blockerId: req.user.id, blockedId: req.params.studentId } });
+  return res.status(200).json(new ApiResponse(200, { blocked: false }, "Unblocked"));
 };
 
 export const getConversations = async (req, res) => {
@@ -392,6 +434,8 @@ export const getConversations = async (req, res) => {
       (SELECT count(*) FROM "Message" m2
         WHERE m2."receiverId" = ${userId} AND m2."senderId" = r."otherUserId"
           AND m2.status IN ('sent', 'received')) AS "unreadCount",
+      EXISTS (SELECT 1 FROM "StudentBlock" b
+        WHERE b."blockerId" = ${userId} AND b."blockedId" = r."otherUserId") AS "blockedByMe",
       (SELECT g.name FROM "UserGameRating" ugr JOIN "Game" g ON g.id = ugr."gameId"
         WHERE ugr."userId" = r."otherUserId" ORDER BY ugr.rating DESC, g.name ASC LIMIT 1) AS "topGame"
     FROM ranked r
@@ -407,8 +451,22 @@ export const getConversations = async (req, res) => {
     lastMessageSender: r.senderId,
     lastMessageCreatedAt: r.createdAt,
     unreadCount: Number(r.unreadCount),
+    blockedByMe: r.blockedByMe,
   }));
   return res.status(200).json(new ApiResponse(200, conversations, "Conversations"));
+};
+
+/** Its own POST, because a GET can be sent by any link or image on another site */
+export const markMessagesRead = async (req, res) => {
+  const { otherUserId } = req.params;
+  const userId = req.user.id;
+  const { count } = await prisma.message.updateMany({
+    where: { receiverId: userId, senderId: otherUserId, status: { in: ["sent", "received"] } },
+    data: { status: "read" },
+  });
+  // Let the sender's tabs know their messages were read, and this student's other tabs update badges
+  if (count > 0) publish("message.read", { readerId: userId, otherUserId }, { users: [userId, otherUserId] });
+  return res.status(200).json(new ApiResponse(200, { marked: count }, "Marked read"));
 };
 
 /** One page of a conversation in time order: the latest `limit` messages, or the ones before `before` */
@@ -416,13 +474,6 @@ export const getMessages = async (req, res) => {
   const { otherUserId } = req.params;
   const { before, limit } = req.query;
   const userId = req.user.id;
-
-  const { count } = await prisma.message.updateMany({
-    where: { receiverId: userId, senderId: otherUserId, status: { in: ["sent", "received"] } },
-    data: { status: "read" },
-  });
-  // Let the sender's tabs know their messages were read, and this student's other tabs update badges
-  if (count > 0) publish("message.read", { readerId: userId, otherUserId }, { users: [userId, otherUserId] });
 
   // Newest first so `take` keeps the latest; one extra row says whether older messages exist
   const rows = await prisma.message.findMany({

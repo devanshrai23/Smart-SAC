@@ -29,7 +29,7 @@ const openAt = async (utc: string) => {
         standing: { blocked: false, message: null },
       },
       "/users/current-user": { userDetails: {}, loans: [], standing: {}, reservation: null, roomBookings: [] },
-      "/users/get-all-players": [],
+      "/users/get-all-players?limit=5": [],
       "/users/get-conversations": [],
       "/notifications": { notifications: [], unread: 0 },
     }) as typeof api.get

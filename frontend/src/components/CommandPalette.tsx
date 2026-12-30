@@ -5,6 +5,7 @@ import { Command as CommandPrimitive } from "cmdk";
 import { Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api, qs } from "@/lib/api";
+import { useDebounced } from "@/lib/useDebounced";
 import { STATUS_WORD, TICKET_STATUS_LABEL } from "@/lib/format";
 import type { SearchResults } from "@/lib/types";
 
@@ -34,15 +35,6 @@ const ACTIONS: Shortcut[] = [
 
 const matches = (s: Shortcut, q: string) => !q || `${s.label} ${s.keywords ?? ""}`.toLowerCase().includes(q.toLowerCase());
 
-const useDebounced = (value: string, ms = 200) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-};
-
 const groupClass =
   "px-2 py-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground";
 const itemClass =
@@ -54,7 +46,7 @@ const itemClass =
  */
 export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   const [query, setQuery] = useState("");
-  const debounced = useDebounced(query.trim());
+  const debounced = useDebounced(query.trim(), 200);
   const navigate = useNavigate();
 
   useEffect(() => {

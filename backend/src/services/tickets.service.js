@@ -3,6 +3,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { publish } from "../lib/events.js";
 import { logger } from "../lib/logger.js";
 import { env } from "../config/env.js";
+import { LIST_PAGE_SIZE } from "../config/policy.js";
 import { emailTemplate, sendMail } from "../utils/mail.js";
 import { notify } from "./notifications.service.js";
 
@@ -103,10 +104,12 @@ export const createTicket = async ({ user, kind, equipmentId, heading, content, 
   return toTicketView(ticket);
 };
 
-export const listTicketsForUser = async (userId) => {
+export const listTicketsForUser = async (userId, page) => {
   const tickets = await prisma.ticket.findMany({
     where: { senderId: userId },
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    skip: (page - 1) * LIST_PAGE_SIZE,
+    take: LIST_PAGE_SIZE,
     include: {
       equipment: { select: { id: true, name: true } },
       _count: { select: { events: { where: { type: "comment" } } } },

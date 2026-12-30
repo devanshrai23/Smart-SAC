@@ -10,7 +10,7 @@ import { createAuthLimiters } from "../src/middlewares/rateLimit.middleware.js";
 
 const signInApp = () => {
   const routes = createRoutes({ prefix: "/users", tag: "Test" });
-  routes.post("/login", { summary: "Sign in", limiter: createAuthLimiters() }, (req, res) => res.sendStatus(200));
+  routes.post("/login", { summary: "Sign in", auth: "public", limiter: createAuthLimiters() }, (req, res) => res.sendStatus(200));
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json());

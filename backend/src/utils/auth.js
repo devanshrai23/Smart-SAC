@@ -2,18 +2,26 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomInt, randomUUID } from "crypto";
 import { env } from "../config/env.js";
+import { PASSWORD_HASH_COST } from "../config/policy.js";
 
 export const ROLES = { USER: "user", ADMIN: "admin" };
 
 export const hashPassword = async (password) => {
-  return await bcrypt.hash(password, 10);
+  return await bcrypt.hash(password, PASSWORD_HASH_COST);
 };
+
+/** Hashed before the cost was raised; sign-in replaces it while it has the password */
+export const isOldHash = (hashedPassword) => bcrypt.getRounds(hashedPassword) < PASSWORD_HASH_COST;
 
 // Compared when there's no account, so a wrong guess takes as long as it does for a real one
 const NO_PASSWORD = await hashPassword(randomUUID());
 
 export const isPasswordCorrect = async (password, hashedPassword) => {
-  const matches = await bcrypt.compare(password, hashedPassword || NO_PASSWORD);
+  const hash = hashedPassword || NO_PASSWORD;
+  const matches = await bcrypt.compare(password, hash);
+  // An old hash is quicker to check. Repeat the work up to today's cost, so the time doesn't show the account exists.
+  const cost = bcrypt.getRounds(hash);
+  for (let done = 2 ** cost; done < 2 ** PASSWORD_HASH_COST; done += 2 ** cost) await bcrypt.hash(password, cost);
   return matches && Boolean(hashedPassword);
 };
 

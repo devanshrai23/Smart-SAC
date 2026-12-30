@@ -45,6 +45,16 @@ export const ListSkeleton = ({ rows = 4, className, rowClassName = "h-12" }: { r
   </div>
 );
 
+/** The button under a list that comes a page at a time; nothing once it's all shown */
+export const LoadMore = ({ list }: { list: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown } }) =>
+  list.hasNextPage && (
+    <div className="p-3 text-center">
+      <Button variant="outline" size="sm" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+        {list.isFetchingNextPage ? "Loading…" : "Load more"}
+      </Button>
+    </div>
+  );
+
 /** Shown while a page's code loads: the court band and a few placeholder rows */
 export const PageSkeleton = () => (
   <div className="min-h-screen bg-background" aria-busy="true" aria-label="Loading page">

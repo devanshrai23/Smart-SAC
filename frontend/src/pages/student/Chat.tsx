@@ -3,6 +3,18 @@ import PageHeader from "@/components/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadMore } from "@/components/states";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Search, Send, Plus, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
@@ -10,6 +22,8 @@ import { focusManager, useQuery, useInfiniteQuery, useMutation, useQueryClient, 
 import { api, qs } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { qk } from "@/lib/queryKeys";
+import { useDebounced } from "@/lib/useDebounced";
+import { usePagedList } from "@/lib/usePagedList";
 import type { ChatMessage, ChatMessagePage, Conversation, Player } from "@/lib/types";
 import { formatDistanceToNow } from "date-fns";
 
@@ -67,6 +81,8 @@ const Chat = () => {
   const [message, setMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [showNewChat, setShowNewChat] = useState(false);
+  // Someone picked from the student list, who may not have a chat yet
+  const [picked, setPicked] = useState<Player | null>(null);
   // Phones show either the list or the open thread, so a chat is selected only while it's on screen
   const threadOpen = !!selectedChatId;
   const tabVisible = useSyncExternalStore(focusManager.subscribe, () => focusManager.isFocused());
@@ -82,14 +98,11 @@ const Chat = () => {
     queryFn: () => api.get<ApiConversation[]>("/users/get-conversations"),
   });
 
-  // Every registered student, for starting new conversations
-  const { data: allPlayers, isLoading: isLoadingPlayers } = useQuery({
-    queryKey: qk.players,
-    queryFn: () => api.get<Player[]>("/users/get-all-players"),
-  });
+  const playerSearch = useDebounced(searchQuery.trim());
+  const players = usePagedList<Player>(qk.players, "/users/get-all-players", { q: playerSearch }, showNewChat);
+  const playerList = players.data?.pages.flat() ?? [];
 
-  // Loading a thread marks it read on the server, which pushes a live update that refreshes badges. So it
-  // loads only while the student can see it, not in a hidden tab.
+  // Loads only while the student can see it, not in a hidden tab, because what's shown is then marked read.
   // The latest messages load first; pages go newest first and each older page starts before the oldest shown.
   const thread = useInfiniteQuery({
     queryKey: qk.messages(selectedChatId ?? ""),
@@ -100,6 +113,26 @@ const Chat = () => {
   });
   const isLoadingMessages = thread.isLoading;
   const messages = useMemo(() => thread.data?.pages.slice().reverse().flatMap((page) => page.messages), [thread.data]);
+
+  // The server pushes a live update that refreshes the badges
+  const { mutate: markRead } = useMutation({
+    mutationFn: (otherUserId: string) => api.post(`/users/mark-messages-read/${otherUserId}`),
+    meta: { silent: true },
+  });
+  const lastUnreadId = messages?.filter((m) => m.sender !== user?.id && m.status !== "read").at(-1)?.id;
+  const threadShown = threadOpen && tabVisible && !thread.isFetching;
+  useEffect(() => {
+    if (threadShown && selectedChatId && lastUnreadId) markRead(selectedChatId);
+  }, [threadShown, selectedChatId, lastUnreadId, markRead]);
+
+  const setBlocked = useMutation({
+    mutationFn: ({ id, blocked }: { id: string; blocked: boolean }) => api.post(`/users/${blocked ? "block" : "unblock"}-student/${id}`),
+    onSuccess: (_data, { id, blocked }) => {
+      setPicked((p) => (p?.id === id ? { ...p, blockedByMe: blocked } : p));
+      queryClient.invalidateQueries({ queryKey: qk.players });
+      return queryClient.invalidateQueries({ queryKey: qk.conversations });
+    },
+  });
 
   // The message appears in the thread at once, marked as sending, and is swapped for the saved one
   const sendMessageMutation = useMutation({
@@ -167,8 +200,7 @@ const Chat = () => {
 
   const selectedChat = conversations?.find((c) => c.otherUser.id === selectedChatId);
 
-  // Find the selected player from allPlayers if not in conversations (new chat)
-  const selectedPlayer = allPlayers?.find((p) => p.id === selectedChatId);
+  const selectedPlayer = picked?.id === selectedChatId ? picked : undefined;
 
   // Beside the list there's room for a chat, so open the latest one. On a phone it would cover the list.
   const besideList = window.matchMedia("(min-width: 1024px)").matches;
@@ -176,20 +208,14 @@ const Chat = () => {
     setSelectedChatId(conversations[0].otherUser.id);
   }
 
-  // Filter users who don't have existing conversations (for new chat list)
-  const existingConversationIds = new Set(conversations?.map((c) => c.otherUser.id) || []);
-  const newChatUsers = allPlayers?.filter((p) => !existingConversationIds.has(p.id)) || [];
-
   // Filter based on search
   const filteredConversations = conversations?.filter((c) =>
     c.otherUser.fullname.toLowerCase().includes(searchQuery.toLowerCase())
   );
-  const filteredNewChatUsers = newChatUsers.filter((p) =>
-    p.fullname.toLowerCase().includes(searchQuery.toLowerCase())
-  );
 
-  const handleStartNewChat = (playerId: string) => {
-    setSelectedChatId(playerId);
+  const openChatWith = (player: Player) => {
+    setPicked(player);
+    setSelectedChatId(player.id);
     setShowNewChat(false);
   };
 
@@ -197,6 +223,9 @@ const Chat = () => {
   const chatHeaderName = selectedChat?.otherUser.fullname || selectedPlayer?.fullname || "";
   const chatHeaderSport = selectedChat?.otherUser.sport || 
     (selectedPlayer?.games?.map(g => g.game.name).join(", ") || "");
+
+  const firstName = chatHeaderName.split(" ")[0];
+  const blockedByMe = selectedChat?.blockedByMe ?? selectedPlayer?.blockedByMe ?? false;
 
   const timeAgo = (iso: string) => formatDistanceToNow(new Date(iso), { addSuffix: true });
 
@@ -260,27 +289,30 @@ const Chat = () => {
               {showNewChat ? (
                 <>
                   <ListNote>Pick someone to message.</ListNote>
-                  {isLoadingPlayers ? (
+                  {players.isLoading ? (
                     <div className="p-4 space-y-3">
                       <Skeleton className="h-10 w-full" />
                       <Skeleton className="h-10 w-full" />
                     </div>
-                  ) : filteredNewChatUsers.length === 0 ? (
+                  ) : playerList.length === 0 ? (
                     <p className="px-4 py-2 text-sm text-muted-foreground">
-                      {searchQuery ? "No one matches that name." : "You've already got a chat with everyone."}
+                      {searchQuery ? "No one matches that name." : "No other students yet."}
                     </p>
                   ) : (
-                    <ul>
-                      {filteredNewChatUsers.map((player) => (
-                        <PersonRow
-                          key={player.id}
-                          selected={selectedChatId === player.id}
-                          name={player.fullname}
-                          detail={<span className="capitalize">{player.games?.map((g) => g.game.name).join(", ") || "No games added"}</span>}
-                          onSelect={() => handleStartNewChat(player.id)}
-                        />
-                      ))}
-                    </ul>
+                    <>
+                      <ul>
+                        {playerList.map((player) => (
+                          <PersonRow
+                            key={player.id}
+                            selected={selectedChatId === player.id}
+                            name={player.fullname}
+                            detail={<span className="capitalize">{player.games?.map((g) => g.game.name).join(", ") || "No games added"}</span>}
+                            onSelect={() => openChatWith(player)}
+                          />
+                        ))}
+                      </ul>
+                      <LoadMore list={players} />
+                    </>
                   )}
                 </>
               ) : isLoadingConversations ? (
@@ -340,12 +372,38 @@ const Chat = () => {
                   >
                     <ArrowLeft />
                   </Button>
-                  <div className="min-w-0 lg:pl-1">
+                  <div className="min-w-0 flex-1 lg:pl-1">
                     <h2 className="font-semibold truncate">{chatHeaderName}</h2>
                     {chatHeaderSport && (
                       <p className="text-sm text-muted-foreground capitalize truncate">{chatHeaderSport}</p>
                     )}
                   </div>
+                  {!blockedByMe && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground hover:text-destructive" disabled={setBlocked.isPending}>
+                          Block
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Block {chatHeaderName}?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Neither of you can message the other until you unblock them, and they won't see you under Find players.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            onClick={() => setBlocked.mutate({ id: selectedChatId, blocked: true })}
+                          >
+                            Block {firstName}
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
                 </div>
 
                 <div ref={threadRef} className="flex-1 overflow-y-auto px-4 py-4 bg-background" aria-live="polite">
@@ -399,27 +457,36 @@ const Chat = () => {
                   )}
                 </div>
 
-                <form
-                  className="flex items-center gap-2 p-3 border-t border-border"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleSend();
-                  }}
-                >
-                  <Input
-                    type="text"
-                    placeholder={`Message ${chatHeaderName.split(" ")[0]}`}
-                    aria-label="Message"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    className="flex-1"
-                    maxLength={2000}
-                  />
-                  <Button type="submit" disabled={!message.trim()}>
-                    <Send />
-                    <span className="sr-only sm:not-sr-only">Send</span>
-                  </Button>
-                </form>
+                {blockedByMe ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-t border-border">
+                    <p className="text-sm text-muted-foreground">You blocked {firstName}. Unblock them to send messages.</p>
+                    <Button variant="outline" size="sm" disabled={setBlocked.isPending} onClick={() => setBlocked.mutate({ id: selectedChatId, blocked: false })}>
+                      Unblock
+                    </Button>
+                  </div>
+                ) : (
+                  <form
+                    className="flex items-center gap-2 p-3 border-t border-border"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSend();
+                    }}
+                  >
+                    <Input
+                      type="text"
+                      placeholder={`Message ${firstName}`}
+                      aria-label="Message"
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      className="flex-1"
+                      maxLength={2000}
+                    />
+                    <Button type="submit" disabled={!message.trim()}>
+                      <Send />
+                      <span className="sr-only sm:not-sr-only">Send</span>
+                    </Button>
+                  </form>
+                )}
               </>
             ) : (
               <div className="flex-1 grid place-items-center p-6 text-center">

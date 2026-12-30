@@ -31,19 +31,18 @@ const conversation: Conversation = {
   lastMessageSender: "me",
   lastMessageCreatedAt: message(4).createdAt,
   unreadCount: 0,
+  blockedByMe: false,
 };
 
 const withUnread = () =>
   vi.mocked(api.get).mockImplementation(
     answer({
       "/users/get-conversations": [{ ...conversation, lastMessageSender: "kabir", unreadCount: 2 }],
-      "/users/get-all-players": [],
       "/users/get-notifications?limit=30": { notifications: [], unread: 0 },
-      "/users/get-messages/kabir": { messages: [message(3), message(4)], hasMore: false },
+      "/users/get-messages/kabir": { messages: [{ ...message(3), status: "sent" }, message(4)], hasMore: false },
     }) as typeof api.get
   );
-/** Loading a chat marks it read on the server, so each of these requests means "read" */
-const timesRead = () => vi.mocked(api.get).mock.calls.filter(([endpoint]) => endpoint.startsWith("/users/get-messages/")).length;
+const timesRead = () => vi.mocked(api.post).mock.calls.filter(([endpoint]) => endpoint === "/users/mark-messages-read/kabir").length;
 type Client = ReturnType<typeof renderPage>["client"];
 /** What LiveUpdates does when a message arrives */
 const messageArrives = (client: Client) =>
@@ -59,6 +58,7 @@ const showTab = (visibilityState: DocumentVisibilityState) =>
 afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(api.get).mockReset();
+  vi.mocked(api.post).mockReset();
 });
 
 describe("Chat", () => {
@@ -98,7 +98,6 @@ describe("Chat", () => {
     vi.mocked(api.get).mockImplementation(
       answer({
         "/users/get-conversations": [conversation],
-        "/users/get-all-players": [],
         "/users/get-notifications?limit=30": { notifications: [], unread: 0 },
         "/users/get-messages/kabir": { messages: [message(3), message(4)], hasMore: true },
         "/users/get-messages/kabir?before=m3": { messages: [message(1), message(2)], hasMore: false },
@@ -113,5 +112,47 @@ describe("Chat", () => {
     const first = await screen.findByText("message 1");
     expect(first.compareDocumentPosition(screen.getByText("message 3")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: /load earlier messages/i })).not.toBeInTheDocument();
+    // Nothing here was unread
+    expect(timesRead()).toBe(0);
+  });
+
+  it("finds someone new by name on the server, and opens a chat with them", async () => {
+    vi.mocked(api.get).mockImplementation(
+      answer({
+        "/users/get-conversations": [],
+        "/users/get-notifications?limit=30": { notifications: [], unread: 0 },
+        "/users/get-all-players?page=1": [],
+        "/users/get-all-players?q=meera&page=1": [{ id: "meera", fullname: "Meera Iyer", games: [], blockedByMe: false }],
+        "/users/get-messages/meera": { messages: [], hasMore: false },
+      }) as typeof api.get
+    );
+    renderPage(<Chat />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "New conversation" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search students" }), "meera");
+    await userEvent.click(await screen.findByRole("button", { name: /meera iyer/i }));
+    expect(screen.getByRole("heading", { name: "Meera Iyer" })).toBeInTheDocument();
+  });
+
+  it("blocks a student after asking, and offers to unblock them instead of a message box", async () => {
+    let blockedByMe = false;
+    vi.mocked(api.get).mockImplementation((async (endpoint: string) =>
+      answer({
+        "/users/get-conversations": [{ ...conversation, blockedByMe }],
+        "/users/get-notifications?limit=30": { notifications: [], unread: 0 },
+        "/users/get-messages/kabir": { messages: [message(4)], hasMore: false },
+      })(endpoint)) as typeof api.get);
+    vi.mocked(api.post).mockImplementation(async (endpoint) => {
+      blockedByMe = endpoint === "/users/block-student/kabir";
+      return undefined as never;
+    });
+    renderPage(<Chat />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Block" }));
+    expect(api.post).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: "Block Kabir" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Unblock" }));
+    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
+    expect(vi.mocked(api.post).mock.calls.map(([endpoint]) => endpoint)).toEqual(["/users/block-student/kabir", "/users/unblock-student/kabir"]);
   });
 });

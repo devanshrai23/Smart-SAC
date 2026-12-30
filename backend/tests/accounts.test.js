@@ -45,10 +45,8 @@ describe("roll numbers", () => {
     const student = await createStudent();
     const agent = await signInStudent(student);
     const res = await agent.post("/api/v1/users/update-account-details").send({ fullname: "New Name", roll_no: "IIT2099999" });
-    expect(res.status).toBe(200);
-    const after = await prisma.user.findUnique({ where: { id: student.id } });
-    expect(after.fullname).toBe("New Name");
-    expect(after.roll_no).toBe(student.roll_no);
+    expect(res.status).toBe(400);
+    expect(await prisma.user.findUnique({ where: { id: student.id } })).toEqual(student);
   });
 });
 

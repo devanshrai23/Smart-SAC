@@ -56,7 +56,7 @@ export const getUsageStats = async (req, res) => ok(res, await getUsage(req.quer
 // ---------------------------------------------------------------- tickets
 
 export const createBrokenTicket = async (req, res) =>
-  ok(res, await tickets.createTicket({ user: req.user, kind: "broken", ...req.body }), "Report sent", 201);
+  ok(res, await tickets.createTicket({ ...req.body, user: req.user, kind: "broken" }), "Report sent", 201);
 
 export const createRequestTicket = async (req, res) => {
   const { game, equipment: item, heading, details } = req.body;
@@ -71,7 +71,7 @@ export const createRequestTicket = async (req, res) => {
   return ok(res, ticket, "Request sent", 201);
 };
 
-export const getMyTickets = async (req, res) => ok(res, await tickets.listTicketsForUser(req.user.id), "Your tickets");
+export const getMyTickets = async (req, res) => ok(res, await tickets.listTicketsForUser(req.user.id, req.query.page), "Your tickets");
 
 export const getMyTicket = async (req, res) => ok(res, await tickets.getTicketForUser(req.params.ticketId, req.user.id), "Ticket");
 
@@ -99,7 +99,7 @@ export const getRoomsForStudent = async (req, res) =>
 
 export const getMyRoomBookings = async (req, res) => ok(res, await rooms.listUpcomingBookingsForUser(req.user.id), "Your bookings");
 
-export const bookRoom = async (req, res) => ok(res, await rooms.bookRoom({ userId: req.user.id, ...req.body }), "Room booked", 201);
+export const bookRoom = async (req, res) => ok(res, await rooms.bookRoom({ ...req.body, userId: req.user.id }), "Room booked", 201);
 
 export const cancelMyRoomBooking = async (req, res) => {
   await rooms.cancelOwnBooking({ bookingId: req.params.bookingId, userId: req.user.id });

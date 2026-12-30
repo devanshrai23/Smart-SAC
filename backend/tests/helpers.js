@@ -19,6 +19,7 @@ const TABLES = [
   "Loan",
   "EquipmentHistory",
   "Message",
+  "StudentBlock",
   "UserGameRating",
   "_EquipmentToGame",
   "Equipment",

@@ -104,6 +104,8 @@ model User {
   games              UserGameRating[]
   messagesSent       Message[]          @relation("MessagesSent")
   messagesReceived   Message[]          @relation("MessagesReceived")
+  blocksMade         StudentBlock[]     @relation("BlocksMade")
+  blocksReceived     StudentBlock[]     @relation("BlocksReceived")
   equipments         Equipment[]        @relation("EquipmentHolder")
   reservations       Equipment[]        @relation("EquipmentReservations")
   holds              EquipmentHold[]
@@ -259,6 +261,19 @@ model Message {
   updatedAt DateTime @updatedAt
 
   @@index([receiverId, senderId])
+}
+
+// A student who doesn't want messages from another one. It stops messages both ways.
+model StudentBlock {
+  blockerId String
+  blocker   User   @relation("BlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User   @relation("BlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 model Room {

@@ -4,7 +4,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { requireUser, requireAdmin, requireAccount } from "../middlewares/auth.middleware.js";
 import { defaultLimiter } from "../middlewares/rateLimit.middleware.js";
 
-const AUTH = { user: requireUser, admin: requireAdmin, any: requireAccount };
+const AUTH = { public: null, user: requireUser, admin: requireAdmin, any: requireAccount };
 
 // Plenty for any form; a body with thousands of mistakes shouldn't get thousands of answers
 const MAX_ERRORS = 20;
@@ -49,6 +49,8 @@ export const validateRequest =
  *
  * registers the Express route (auth -> rate limits -> validation -> handler) and the matching
  * OpenAPI operation, so the docs at /api/docs can't drift from what the server accepts.
+ * `auth` is required: "user", "admin", "any" (either) or "public". A body with a field its schema doesn't
+ * name is refused.
  */
 export const createRoutes = ({ prefix, tag }) => {
   const router = Router();
@@ -56,9 +58,13 @@ export const createRoutes = ({ prefix, tag }) => {
   const define =
     (method) =>
     (path, spec, ...handlers) => {
-      const { summary, description, auth, body, query, params, limiter, tags } = spec;
+      const { summary, description, query, params, limiter, tags } = spec;
       // The route as defined here, for limits and logs: the path in the URL can be written in many ways
       const routeId = `${method} ${prefix}${path}`;
+      // Stops the server from starting, so a route can't be open because someone forgot
+      if (!Object.hasOwn(AUTH, spec.auth ?? "")) throw new Error(`${routeId} needs auth: ${Object.keys(AUTH).join(", ")}`);
+      const auth = spec.auth === "public" ? null : spec.auth;
+      const body = spec.body?.strict();
       const chain = [
         (req, res, next) => {
           req.routeId = routeId;

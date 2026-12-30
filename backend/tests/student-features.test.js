@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { app, createItem, createStaff, createStudent, nextCode, prisma, request, resetDatabase, settle, unreadCodes, signInStaff, signInStudent } from "./helpers.js";
 import { disconnectDB } from "../src/db/index.js";
+import { LIST_PAGE_SIZE } from "../src/config/policy.js";
 import { zonedParts, zonedTimeToDate } from "../src/lib/time.js";
 
 beforeEach(resetDatabase);
@@ -113,5 +114,45 @@ describe("oversized input", () => {
   it("is refused before it's read when it's larger than any form sends", async () => {
     const res = await request(app).post("/api/v1/users/login").send({ email: "a@iiita.ac.in", password: "x".repeat(70_000) });
     expect(res.status).toBe(413);
+  });
+});
+
+describe("long lists", () => {
+  const names = (res) => res.body.data.map((p) => p.fullname);
+
+  it("give players a page at a time, and find them by name or game", async () => {
+    const chess = await prisma.game.create({ data: { name: "chess" } });
+    const rows = Array.from({ length: LIST_PAGE_SIZE + 5 }, (_, i) => ({
+      fullname: `Player ${String(i).padStart(3, "0")}`,
+      username: `player${i}`,
+      email: `iit20240${100 + i}@iiita.ac.in`,
+      roll_no: `IIT20240${100 + i}`,
+      phone_number: String(8000000000 + i),
+      password: "x",
+      isVerified: true,
+    }));
+    await prisma.user.createMany({ data: rows });
+    const last = await prisma.user.findUnique({ where: { username: `player${LIST_PAGE_SIZE + 4}` } });
+    await prisma.userGameRating.create({ data: { userId: last.id, gameId: chess.id, rating: 4 } });
+    const agent = await signInStudent(await createStudent());
+    const list = (query) => agent.get("/api/v1/users/get-all-players").query(query);
+
+    expect(names(await list({}))).toEqual(rows.slice(0, LIST_PAGE_SIZE).map((r) => r.fullname));
+    expect(names(await list({ page: 2 }))).toEqual(rows.slice(LIST_PAGE_SIZE).map((r) => r.fullname));
+    expect(names(await list({ q: "PLAYER 05" }))).toEqual(["Player 050", "Player 051", "Player 052", "Player 053", "Player 054"]);
+    expect(names(await list({ game: "chess" }))).toEqual([last.fullname]);
+    expect(names(await list({ limit: 5 }))).toHaveLength(5);
+    expect((await list({ limit: 5000 })).status).toBe(400);
+  });
+
+  it("give a student's tickets a page at a time, latest first", async () => {
+    const student = await createStudent();
+    await prisma.ticket.createMany({
+      data: Array.from({ length: LIST_PAGE_SIZE + 2 }, (_, i) => ({ kind: "request", heading: `T${i}`, content: "x", senderId: student.id, updatedAt: new Date(Date.now() + i * 1000) })),
+    });
+    const agent = await signInStudent(student);
+    const first = (await agent.get("/api/v1/users/get-my-tickets")).body.data;
+    expect([first.length, first[0].heading]).toEqual([LIST_PAGE_SIZE, `T${LIST_PAGE_SIZE + 1}`]);
+    expect((await agent.get("/api/v1/users/get-my-tickets?page=2")).body.data.map((t) => t.heading)).toEqual(["T1", "T0"]);
   });
 });

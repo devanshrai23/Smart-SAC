@@ -5,12 +5,13 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
 import { timeAgo } from "@/lib/format";
+import { usePagedList } from "@/lib/usePagedList";
 import { brokenTicketSchema, requestTicketSchema, serverFieldErrors, validate, type FieldErrors } from "@/lib/schemas";
 import type { StudentDashboard, Ticket } from "@/lib/types";
 import Navbar from "@/components/Navbar";
 import PageHeader from "@/components/PageHeader";
 import { Field, fieldProps } from "@/components/Field";
-import { EmptyState, ErrorState, ListSkeleton } from "@/components/states";
+import { EmptyState, ErrorState, ListSkeleton, LoadMore } from "@/components/states";
 import { TicketReplyForm, TicketStatusLabel, TicketTimeline } from "@/components/TicketTimeline";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,7 @@ const TicketsPage = () => {
   const [request, setRequest] = useState(emptyRequest);
   const [requestErrors, setRequestErrors] = useState<FieldErrors>({});
 
-  const tickets = useQuery({ queryKey: qk.myTickets, queryFn: () => api.get<Ticket[]>("/users/get-my-tickets") });
+  const tickets = usePagedList<Ticket>(qk.myTickets, "/users/get-my-tickets");
   const equipment = useQuery({ queryKey: qk.studentDashboard, queryFn: () => api.get<StudentDashboard>("/users/dashboard") });
   const selected = useQuery({
     queryKey: qk.ticket(selectedId ?? ""),
@@ -97,7 +98,7 @@ const TicketsPage = () => {
     if (result.data) sendRequest.mutate(result.data);
   };
 
-  const list = tickets.data ?? [];
+  const list = tickets.data?.pages.flat() ?? [];
   const ticket = selected.data;
 
   return (
@@ -131,30 +132,33 @@ const TicketsPage = () => {
               </EmptyState>
             ) : (
               <div className="grid gap-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
-                <ul className="divide-y divide-border border-y border-border self-start" aria-label="Your tickets">
-                  {list.map((t) => (
-                    <li key={t.id}>
-                      <button
-                        type="button"
-                        onClick={() => openTicket(t.id)}
-                        aria-current={selectedId === t.id ? "true" : undefined}
-                        className={cn(
-                          "w-full text-left px-3 py-3 border-l-[3px] transition-colors hover:bg-accent",
-                          selectedId === t.id ? "border-primary bg-accent" : "border-transparent"
-                        )}
-                      >
-                        <span className="block font-medium leading-snug">{t.heading}</span>
-                        <span className="mt-1 flex items-center justify-between gap-3">
-                          <TicketStatusLabel status={t.status} />
-                          <span className="text-xs text-muted-foreground">
-                            {t.replies ? `${t.replies} ${t.replies === 1 ? "reply" : "replies"}, ` : ""}
-                            {timeAgo(t.updatedAt)}
+                <div className="self-start">
+                  <ul className="divide-y divide-border border-y border-border" aria-label="Your tickets">
+                    {list.map((t) => (
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          onClick={() => openTicket(t.id)}
+                          aria-current={selectedId === t.id ? "true" : undefined}
+                          className={cn(
+                            "w-full text-left px-3 py-3 border-l-[3px] transition-colors hover:bg-accent",
+                            selectedId === t.id ? "border-primary bg-accent" : "border-transparent"
+                          )}
+                        >
+                          <span className="block font-medium leading-snug">{t.heading}</span>
+                          <span className="mt-1 flex items-center justify-between gap-3">
+                            <TicketStatusLabel status={t.status} />
+                            <span className="text-xs text-muted-foreground">
+                              {t.replies ? `${t.replies} ${t.replies === 1 ? "reply" : "replies"}, ` : ""}
+                              {timeAgo(t.updatedAt)}
+                            </span>
                           </span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <LoadMore list={tickets} />
+                </div>
 
                 <section aria-live="polite" className="min-w-0">
                   {!selectedId ? (

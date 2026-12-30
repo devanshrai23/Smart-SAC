@@ -3,7 +3,7 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { prisma } from "../db/index.js";
 import { publish } from "../lib/events.js";
 import { ADMIN_PUBLIC_FIELDS } from "../middlewares/auth.middleware.js";
-import { cookieOptions, hashPassword, isPasswordCorrect, isStaffEmail, ROLES } from "../utils/auth.js";
+import { cookieOptions, hashPassword, isOldHash, isPasswordCorrect, isStaffEmail, ROLES } from "../utils/auth.js";
 import { endSession, endSessionsFor, rotateSession, startSession } from "../services/session.service.js";
 import { checkCode, issueCode } from "../services/codes.service.js";
 import { deliverCode } from "../utils/mail.js";
@@ -68,6 +68,10 @@ export const loginAdmin = async (req, res) => {
     throw new ApiError(403, "This email isn't on the staff list any more. Ask the SAC office to add it to ADMIN_EMAILS.");
   }
 
+  if (isOldHash(admin.password)) {
+    // Only if it's still the same one: a password change may have come first
+    await prisma.admin.updateMany({ where: { id: admin.id, password: admin.password }, data: { password: await hashPassword(password) } });
+  }
   const { accessToken, refreshToken } = await startSession(admin, ROLES.ADMIN);
   return res
     .status(200)

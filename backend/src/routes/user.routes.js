@@ -4,7 +4,7 @@ import { accountLimiter, authLimiter } from "../middlewares/rateLimit.middleware
 import * as v from "../validation/common.js";
 import * as user from "../controllers/user.controller.js";
 import * as features from "../controllers/features.controller.js";
-import { HOUR, MESSAGES_PAGE_SIZE, MESSAGES_PER_MINUTE, MINUTE, ROOM_MAX_HOURS_PER_BOOKING, TICKETS_PER_HOUR } from "../config/policy.js";
+import { HOUR, LIST_PAGE_SIZE, MESSAGES_PAGE_SIZE, MESSAGES_PER_MINUTE, MINUTE, ROOM_MAX_HOURS_PER_BOOKING, TICKETS_PER_HOUR } from "../config/policy.js";
 
 const routes = createRoutes({ prefix: "/users", tag: "Students" });
 const { get, post } = routes;
@@ -125,19 +125,24 @@ const BookRoomBody = z.object({
 });
 
 const PageQuery = z.object({ page: v.page });
+const PlayersQuery = PageQuery.extend({
+  limit: z.coerce.number().int().min(1).max(LIST_PAGE_SIZE).default(LIST_PAGE_SIZE),
+  q: z.string().trim().max(80).optional(),
+  game: z.string().trim().max(40).optional(),
+});
 
 // ---------------------------------------------------------------- account
 
-post("/register", { summary: "Create a student account and email a verification code", limiter: authLimiter, body: RegisterBody, tags: ["Auth"] }, user.registerUser);
-post("/verify-email", { summary: "Confirm an email address with its 6-digit code and the password chosen at sign-up", limiter: authLimiter, body: VerifyEmailBody, tags: ["Auth"] }, user.verifyEmail);
-post("/resend-verification-email", { summary: "Send a new verification code", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.resendVerificationEmail);
-post("/login", { summary: "Sign in with email or username; sets the session cookies", limiter: authLimiter, body: LoginBody, tags: ["Auth"] }, user.loginUser);
+post("/register", { summary: "Create a student account and email a verification code", auth: "public", limiter: authLimiter, body: RegisterBody, tags: ["Auth"] }, user.registerUser);
+post("/verify-email", { summary: "Confirm an email address with its 6-digit code and the password chosen at sign-up", auth: "public", limiter: authLimiter, body: VerifyEmailBody, tags: ["Auth"] }, user.verifyEmail);
+post("/resend-verification-email", { summary: "Send a new verification code", auth: "public", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.resendVerificationEmail);
+post("/login", { summary: "Sign in with email or username; sets the session cookies", auth: "public", limiter: authLimiter, body: LoginBody, tags: ["Auth"] }, user.loginUser);
 post("/logout", { summary: "Sign out and revoke the refresh token", auth: "user", tags: ["Auth"] }, user.logoutUser);
-post("/refresh-token", { summary: "Rotate the session cookies using the refresh-token cookie", tags: ["Auth"] }, user.refreshAccessToken);
+post("/refresh-token", { summary: "Rotate the session cookies using the refresh-token cookie", auth: "public", tags: ["Auth"] }, user.refreshAccessToken);
 post("/change-password", { summary: "Change the signed-in student's password", auth: "user", limiter: passwordLimiter, body: ChangePasswordBody, tags: ["Auth"] }, user.changeCurrentPassword);
-post("/forgot-password", { summary: "Email a password reset code", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.forgotPassword);
-post("/verify-reset-token", { summary: "Check a password reset code before choosing a new password", limiter: authLimiter, body: EmailCodeBody, tags: ["Auth"] }, user.verifyResetToken);
-post("/reset-password", { summary: "Set a new password with a reset code", limiter: authLimiter, body: ResetPasswordBody, tags: ["Auth"] }, user.resetPassword);
+post("/forgot-password", { summary: "Email a password reset code", auth: "public", limiter: authLimiter, body: EmailBody, tags: ["Auth"] }, user.forgotPassword);
+post("/verify-reset-token", { summary: "Check a password reset code before choosing a new password", auth: "public", limiter: authLimiter, body: EmailCodeBody, tags: ["Auth"] }, user.verifyResetToken);
+post("/reset-password", { summary: "Set a new password with a reset code", auth: "public", limiter: authLimiter, body: ResetPasswordBody, tags: ["Auth"] }, user.resetPassword);
 
 get("/current-user", { summary: "The signed-in student with their loans, standing, hold and room bookings", auth: "user" }, user.getCurrentUser);
 post("/update-account-details", { summary: "Update profile fields and game ratings", auth: "user", body: UpdateProfileBody }, user.updateAccountDetails);
@@ -152,17 +157,20 @@ get("/get-usage", { summary: "Average items out per hour over recent days, from 
 
 // ---------------------------------------------------------------- players and chat
 
-get("/get-all-players", { summary: "Other students and the games they play", auth: "user", tags: ["Chat"] }, user.getAllPlayers);
+get("/get-all-players", { summary: "A page of other students by name, with the games they play", auth: "user", query: PlayersQuery, tags: ["Chat"] }, user.getAllPlayers);
 get("/get-games", { summary: "Games offered at the SAC", auth: "user" }, user.getGames);
 post("/send-message", { summary: "Send a chat message", auth: "user", limiter: messageLimiter, body: SendMessageBody, tags: ["Chat"] }, user.sendMessage);
 get("/get-conversations", { summary: "Latest message and unread count per conversation", auth: "user", tags: ["Chat"] }, user.getConversations);
-get("/get-messages/:otherUserId", { summary: "A page of a conversation, newest last; marks the other student's messages read", auth: "user", params: v.idParam("otherUserId"), query: MessagesQuery, tags: ["Chat"] }, user.getMessages);
+get("/get-messages/:otherUserId", { summary: "A page of a conversation, newest last", auth: "user", params: v.idParam("otherUserId"), query: MessagesQuery, tags: ["Chat"] }, user.getMessages);
+post("/mark-messages-read/:otherUserId", { summary: "Mark everything this student sent you as read", auth: "user", params: v.idParam("otherUserId"), tags: ["Chat"] }, user.markMessagesRead);
+post("/block-student/:studentId", { summary: "Stop messages to and from a student", auth: "user", params: v.idParam("studentId"), tags: ["Chat"] }, user.blockStudent);
+post("/unblock-student/:studentId", { summary: "Lift your block on a student", auth: "user", params: v.idParam("studentId"), tags: ["Chat"] }, user.unblockStudent);
 
 // ---------------------------------------------------------------- tickets
 
 post("/create-ticket", { summary: "Report broken equipment", auth: "user", limiter: ticketLimiter, body: BrokenTicketBody, tags: ["Tickets"] }, features.createBrokenTicket);
 post("/request-new-equipment", { summary: "Ask the SAC for new equipment", auth: "user", limiter: ticketLimiter, body: RequestTicketBody, tags: ["Tickets"] }, features.createRequestTicket);
-get("/get-my-tickets", { summary: "Tickets this student opened", auth: "user", tags: ["Tickets"] }, features.getMyTickets);
+get("/get-my-tickets", { summary: "A page of the tickets this student opened, latest first", auth: "user", query: PageQuery, tags: ["Tickets"] }, features.getMyTickets);
 get("/get-ticket/:ticketId", { summary: "One of this student's tickets with its timeline", auth: "user", params: v.idParam("ticketId"), tags: ["Tickets"] }, features.getMyTicket);
 post("/add-ticket-comment/:ticketId", { summary: "Reply on your ticket", auth: "user", params: v.idParam("ticketId"), body: CommentBody, tags: ["Tickets"] }, features.commentAsStudent);
 
@@ -177,6 +185,6 @@ post("/cancel-room-booking/:bookingId", { summary: "Cancel your room booking", a
 
 get("/get-notifications", { summary: "Recent notifications and the unread count", auth: "user", query: NotificationsQuery, tags: ["Notifications"] }, features.getNotifications);
 post("/mark-notifications-read", { summary: "Mark some (ids) or all notifications read", auth: "user", body: MarkReadBody, tags: ["Notifications"] }, features.markNotificationsRead);
-get("/get-announcements", { summary: "Announcements, newest first (public)", query: PageQuery, tags: ["Announcements"] }, user.getPublicAnnouncements);
+get("/get-announcements", { summary: "Announcements, newest first (public)", auth: "public", query: PageQuery, tags: ["Announcements"] }, user.getPublicAnnouncements);
 
 export default routes.router;

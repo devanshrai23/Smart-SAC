@@ -57,7 +57,7 @@ const StudentDashboard = () => {
     queryFn: () => api.get<DashboardData>("/users/dashboard"),
   });
   const me = useQuery({ queryKey: qk.me, queryFn: () => api.get<CurrentStudent>("/users/current-user") });
-  const players = useQuery({ queryKey: qk.players, queryFn: () => api.get<Player[]>("/users/get-all-players") });
+  const players = useQuery({ queryKey: [...qk.players, "first"], queryFn: () => api.get<Player[]>("/users/get-all-players?limit=5") });
 
   // Reserve and cancel update the rack straight away and roll back if the server says no
   const updateRack = (fn: (items: StudentEquipmentItem[]) => StudentEquipmentItem[]) => {
@@ -256,7 +256,7 @@ const StudentDashboard = () => {
                   </p>
                 ) : (
                   <ul className="divide-y divide-border border-y border-border">
-                    {(players.data ?? []).slice(0, 5).map((player) => {
+                    {(players.data ?? []).map((player) => {
                       const games = player.games.map((g) => g.game.name);
                       const sending = sendMessage.isPending && sendMessage.variables?.receiverId === player.id;
                       return (

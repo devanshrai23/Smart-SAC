@@ -32,6 +32,12 @@ export const ROOM_REMINDER_MINUTES = 15;
 export const HISTORY_RETENTION_DAYS = 90;
 export const NOTIFICATION_RETENTION_DAYS = 90;
 
+/** bcrypt cost for stored passwords: 1 more doubles the work for whoever steals them, and for each sign-in */
+export const PASSWORD_HASH_COST = 12;
+
+/** Players and tickets per page */
+export const LIST_PAGE_SIZE = 50;
+
 /** Chat messages loaded per page (older ones load on request) */
 export const MESSAGES_PAGE_SIZE = 50;
 /** Chat messages one student can send in a minute, so nobody can flood a classmate */

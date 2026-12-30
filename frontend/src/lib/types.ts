@@ -258,6 +258,7 @@ export interface Player {
   id: string;
   fullname: string;
   games: { game: Game; rating: number }[];
+  blockedByMe: boolean;
 }
 
 export interface Conversation {
@@ -267,6 +268,7 @@ export interface Conversation {
   lastMessageSender: string;
   lastMessageCreatedAt: string;
   unreadCount: number;
+  blockedByMe: boolean;
 }
 
 export interface ChatMessage {

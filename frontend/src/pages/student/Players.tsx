@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -8,9 +8,12 @@ import PageHeader from "@/components/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadMore } from "@/components/states";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queryKeys";
-import type { Player } from "@/lib/types";
+import { useDebounced } from "@/lib/useDebounced";
+import { usePagedList } from "@/lib/usePagedList";
+import type { Game, Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type ApiPlayer = Player;
@@ -19,10 +22,11 @@ const FindPlayers = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGame, setSelectedGame] = useState<string | null>(null);
 
-  const { data: players = [], isLoading, error, refetch } = useQuery({
-    queryKey: qk.players,
-    queryFn: () => api.get<Player[]>("/users/get-all-players"),
-  });
+  const search = useDebounced(searchQuery.trim());
+  const list = usePagedList<Player>(qk.players, "/users/get-all-players", { q: search, game: selectedGame ?? undefined });
+  const { isLoading, error, refetch } = list;
+  const players = list.data?.pages.flat() ?? [];
+  const games = useQuery({ queryKey: qk.games, queryFn: () => api.get<Game[]>("/users/get-games") });
 
   const sendMessageMutation = useMutation({
     mutationFn: (variables: { receiverId: string; content: string }) => api.post("/users/send-message", variables),
@@ -40,14 +44,7 @@ const FindPlayers = () => {
     });
   };
 
-  const allGames = Array.from(new Set(players.flatMap((p) => p.games?.map((g) => g.game.name) ?? []))).sort();
-
-  const search = searchQuery.trim().toLowerCase();
-  const filteredPlayers = players.filter((player) => {
-    const matchesGame = !selectedGame || player.games?.some((g) => g.game.name === selectedGame);
-    const matchesSearch = !search || player.fullname.toLowerCase().includes(search);
-    return matchesGame && matchesSearch;
-  });
+  const allGames = (games.data ?? []).map((g) => g.name);
 
   return (
     <div className="min-h-screen bg-background">
@@ -111,9 +108,9 @@ const FindPlayers = () => {
               <Skeleton key={i} className="h-14 w-full" />
             ))}
           </div>
-        ) : filteredPlayers.length === 0 ? (
+        ) : players.length === 0 ? (
           <div className="border border-dashed border-border rounded-lg p-6 text-center">
-            {players.length === 0 ? (
+            {!search && !selectedGame ? (
               <p className="text-muted-foreground">
                 No other players yet. Add your games on your{" "}
                 <Link to="/student/profile" className="text-primary underline-offset-4 hover:underline">
@@ -140,11 +137,8 @@ const FindPlayers = () => {
           </div>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground mb-2 tabular">
-              {filteredPlayers.length} {filteredPlayers.length === 1 ? "player" : "players"}
-            </p>
             <ul className="divide-y divide-border border-y border-border">
-              {filteredPlayers.map((player) => {
+              {players.map((player) => {
                 const sending =
                   sendMessageMutation.isPending && sendMessageMutation.variables?.receiverId === player.id;
                 return (
@@ -183,6 +177,7 @@ const FindPlayers = () => {
                 );
               })}
             </ul>
+            <LoadMore list={list} />
           </>
         )}
       </main>

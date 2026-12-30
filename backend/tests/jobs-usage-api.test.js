@@ -110,7 +110,7 @@ describe("API contract", () => {
     expect(res.body.data.announcements[0].heading).toBe("Hello");
   });
 
-  it("counts unread chat messages and clears them when the conversation is opened", async () => {
+  it("counts unread chat messages and clears them only when they're marked read, not by loading the conversation", async () => {
     const [a, b] = [await createStudent(), await createStudent()];
     const agentA = await signInStudent(a);
     const agentB = await signInStudent(b);
@@ -118,7 +118,12 @@ describe("API contract", () => {
 
     expect((await agentB.get("/api/v1/users/dashboard")).body.data.unreadMessages).toBe(1);
     expect((await agentB.get("/api/v1/users/get-conversations")).body.data[0].unreadCount).toBe(1);
+    // Another site can make a browser load an address, so loading must not change anything
     await agentB.get(`/api/v1/users/get-messages/${a.id}`);
+    expect((await agentB.get("/api/v1/users/dashboard")).body.data.unreadMessages).toBe(1);
+
+    expect((await agentA.post(`/api/v1/users/mark-messages-read/${b.id}`)).body.data.marked).toBe(0);
+    expect((await agentB.post(`/api/v1/users/mark-messages-read/${a.id}`)).body.data.marked).toBe(1);
     expect((await agentB.get("/api/v1/users/dashboard")).body.data.unreadMessages).toBe(0);
   });
 });

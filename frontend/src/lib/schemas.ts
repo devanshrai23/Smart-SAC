@@ -20,7 +20,8 @@ export const email = z.string().trim().toLowerCase().max(254, "That email is too
 export const password = z
   .string()
   .min(8, "Use at least 8 characters")
-  .max(128, "Use at most 128 characters")
+  // bcrypt reads no further
+  .max(72, "Use at most 72 characters")
   .regex(/[a-z]/, "Add a lowercase letter")
   .regex(/[A-Z]/, "Add an uppercase letter")
   .regex(/\d/, "Add a number")

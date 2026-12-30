@@ -109,3 +109,48 @@ describe("notifications", () => {
     expect((await prisma.notification.findMany()).map((n) => n.title)).toEqual(["Recent"]);
   });
 });
+
+describe("blocking a student", () => {
+  const send = (agent, to) => agent.post("/api/v1/users/send-message").send({ receiverId: to.id, content: "Hello" });
+  const block = (agent, them) => agent.post(`/api/v1/users/block-student/${them.id}`);
+  const unblock = (agent, them) => agent.post(`/api/v1/users/unblock-student/${them.id}`);
+  const players = async (agent) => (await agent.get("/api/v1/users/get-all-players")).body.data.map((p) => p.id);
+
+  it("stops messages both ways until the one who blocked lifts it", async () => {
+    const [victim, pest] = [await createStudent(), await createStudent()];
+    const [mine, theirs] = [await signInStudent(victim), await signInStudent(pest)];
+    expect((await send(theirs, victim)).status).toBe(201);
+
+    expect((await block(mine, pest)).status).toBe(200);
+    expect((await block(mine, pest)).status).toBe(200);
+    expect((await send(theirs, victim)).status).toBe(403);
+    expect((await send(mine, pest)).status).toBe(403);
+    expect(await prisma.message.count()).toBe(1);
+
+    // Only the person who blocked can unblock
+    await unblock(theirs, victim);
+    expect((await send(theirs, victim)).status).toBe(403);
+    expect((await unblock(mine, pest)).status).toBe(200);
+    expect((await send(theirs, victim)).status).toBe(201);
+  });
+
+  it("hides the one who blocked from the other's player list, and marks the chat for the one who blocked", async () => {
+    const [victim, pest] = [await createStudent(), await createStudent()];
+    const [mine, theirs] = [await signInStudent(victim), await signInStudent(pest)];
+    await send(theirs, victim);
+    await block(mine, pest);
+
+    expect(await players(theirs)).toEqual([]);
+    expect(await players(mine)).toEqual([pest.id]);
+    expect((await mine.get("/api/v1/users/get-conversations")).body.data[0].blockedByMe).toBe(true);
+    expect((await theirs.get("/api/v1/users/get-conversations")).body.data[0].blockedByMe).toBe(false);
+    expect((await mine.get("/api/v1/users/get-all-players")).body.data[0].blockedByMe).toBe(true);
+  });
+
+  it("needs a real student other than yourself", async () => {
+    const me = await createStudent();
+    const agent = await signInStudent(me);
+    expect((await block(agent, me)).status).toBe(400);
+    expect((await block(agent, { id: "nobody" })).status).toBe(404);
+  });
+});

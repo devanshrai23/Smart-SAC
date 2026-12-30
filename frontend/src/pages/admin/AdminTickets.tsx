@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { api, qs } from "@/lib/api";
+import { useDebounced } from "@/lib/useDebounced";
 import { qk } from "@/lib/queryKeys";
 import { formatDayClock, TICKET_STATUS_LABEL, timeAgo } from "@/lib/format";
 import type { StaffTicketList, Ticket, TicketStatus } from "@/lib/types";
@@ -17,15 +18,6 @@ import { cn } from "@/lib/utils";
 
 type Filter = "all" | TicketStatus;
 const FILTERS: Filter[] = ["open", "in_process", "closed", "all"];
-
-const useDebounced = (value: string, ms = 300) => {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-};
 
 const TicketDetail = ({ ticketId }: { ticketId: string }) => {
   const queryClient = useQueryClient();

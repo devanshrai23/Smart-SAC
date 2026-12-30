@@ -29,7 +29,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8000
-      DATABASE_URL: postgresql://smartsac:${POSTGRES_PASSWORD}@postgres:5432/smart_sac?schema=public
+      # The app's own role can read and change rows; only the migrations at startup use the owner
+      DATABASE_URL: postgresql://smartsac_app:${POSTGRES_APP_PASSWORD:?Set it in .env (see .env.example)}@postgres:5432/smart_sac?schema=public
+      MIGRATION_DATABASE_URL: postgresql://smartsac:${POSTGRES_PASSWORD}@postgres:5432/smart_sac?schema=public
       CORS_ORIGIN: http://localhost:8080
       TRUST_PROXY: "true"
       # Browsers send Secure cookies over HTTPS and to http://localhost, except Safari: to try the stack in

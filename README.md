@@ -100,14 +100,24 @@ Staff aren't created through sign-up. Add the email to `ADMIN_EMAILS` in `backen
 ## Run the whole stack in Docker
 
 ```bash
-cp .env.example .env                         # then fill in the three secrets; it won't start without them
+cp .env.example .env                         # then fill in the four secrets; it won't start without them
 SEED_DEMO=true docker compose up --build     # http://localhost:8080, with demo data
 ```
 This builds the API and web app and runs the migrations in its own database volume (it never touches the development database above). `SEED_DEMO=true` adds the demo data and sign-ins listed above; leave it out anywhere other people can reach, because the demo staff password is public. nginx serves the app and proxies `/api`, including the live-updates stream. Three things to know:
 
 - Sign-in cookies need HTTPS or `http://localhost`. Safari also refuses them on `http://localhost`: set `COOKIE_SECURE=false` in `.env` to try the stack in Safari on your own computer, and nowhere else.
 - The database password is set when the volume is created. A volume from before `POSTGRES_PASSWORD` existed still has the old one: run `docker compose exec postgres psql -U smartsac -d smart_sac -c "ALTER USER smartsac PASSWORD 'the one in .env'"` once.
-- nginx listens on port 8080 inside its container and runs without root.
+- nginx listens on port 8080 inside its container and runs without root. The API uses its own database role (`smartsac_app`), which can change rows but not tables; only the migrations at startup use the owner's.
+
+### Backups
+
+```bash
+scripts/backup.sh                                    # saves backups/smart-sac-<date>.dump
+scripts/restore.sh backups/smart-sac-<date>.dump     # replaces the whole database with that copy
+```
+Run the backup every day, for example from cron: `0 3 * * * /path/to/Smart-SAC/scripts/backup.sh`. Copy the files to another machine, because a copy on the same disk is lost with it, and keep them private: they hold names, phone numbers and chats. Copies older than 14 days are deleted, so a deleted account is gone from the backups after two weeks. CI restores a backup on every run.
+
+With PostgreSQL hosted somewhere else, turn on that provider's daily backups and restore one into a new database once, to see that it works.
 
 ---
 
@@ -118,6 +128,7 @@ Backend settings are validated at startup (`backend/src/config/env.js`); the ser
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string |
+| `MIGRATION_DATABASE_URL` | Optional, for the Docker image: the database owner's connection string. The migrations use it, and `DATABASE_URL` then names a role that can't change tables; the image creates that role |
 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET` | Token signing secrets (`openssl rand -hex 32`) |
 | `ACCESS_TOKEN_EXPIRY`, `REFRESH_TOKEN_EXPIRY` | Session lengths (default 15m and 10d; the app refreshes silently) |
 | `CORS_ORIGIN` | Comma-separated frontend origins; the only other sites allowed to make changes (see Security) |

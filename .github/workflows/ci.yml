@@ -65,16 +65,35 @@ jobs:
       - run: npm run build
 
   docker:
-    name: Docker images build
+    name: Docker stack (build, start, back up, restore)
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
       - name: The stack refuses to start without its secrets
         run: "! docker compose --env-file /dev/null config --quiet"
-      - run: docker compose build
-        env:
-          # Only so the file can be read; the images don't contain them
-          POSTGRES_PASSWORD: ci
-          ACCESS_TOKEN_SECRET: ci
-          REFRESH_TOKEN_SECRET: ci
+      - name: Settings for this run
+        run: |
+          for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET; do
+            echo "$name=$(openssl rand -hex 32)"
+          done > .env
+          echo "SEED_DEMO=true" >> .env
+      - run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: The app and API answer, and nginx and node don't run as root
+        run: |
+          curl --fail --silent http://localhost:8080/ > /dev/null
+          curl --fail --silent http://localhost:8080/api/health
+          test "$(docker compose exec -T frontend id -u)" != 0
+          test "$(docker compose exec -T backend id -u)" != 0
+      - name: A backup brings back deleted data
+        run: |
+          query() { docker compose exec -T postgres psql -U smartsac -d smart_sac -tAc "$1"; }
+          before=$(query 'SELECT count(*) FROM "User"')
+          test "$before" -gt 0
+          scripts/backup.sh
+          query 'DROP TABLE "User" CASCADE'
+          scripts/restore.sh backups/*.dump --yes
+          test "$(query 'SELECT count(*) FROM "User"')" = "$before"
+          curl --fail --silent http://localhost:8080/api/health
+      - if: failure()
+        run: docker compose logs --tail 100

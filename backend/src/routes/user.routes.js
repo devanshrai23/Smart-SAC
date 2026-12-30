@@ -4,7 +4,7 @@ import { accountLimiter, authLimiter } from "../middlewares/rateLimit.middleware
 import * as v from "../validation/common.js";
 import * as user from "../controllers/user.controller.js";
 import * as features from "../controllers/features.controller.js";
-import { HOUR, LIST_PAGE_SIZE, MESSAGES_PAGE_SIZE, MESSAGES_PER_MINUTE, MINUTE, ROOM_MAX_HOURS_PER_BOOKING, TICKETS_PER_HOUR } from "../config/policy.js";
+import { EXPORTS_PER_HOUR, HOUR, LIST_PAGE_SIZE, MESSAGES_PAGE_SIZE, MESSAGES_PER_MINUTE, MINUTE, ROOM_MAX_HOURS_PER_BOOKING, TICKETS_PER_HOUR } from "../config/policy.js";
 
 const routes = createRoutes({ prefix: "/users", tag: "Students" });
 const { get, post } = routes;
@@ -13,6 +13,7 @@ const { get, post } = routes;
 const passwordLimiter = accountLimiter({ windowMs: 15 * MINUTE, max: 10 });
 const messageLimiter = accountLimiter({ windowMs: MINUTE, max: MESSAGES_PER_MINUTE });
 const ticketLimiter = accountLimiter({ windowMs: HOUR, max: TICKETS_PER_HOUR });
+const exportLimiter = accountLimiter({ windowMs: HOUR, max: EXPORTS_PER_HOUR });
 
 // ---------------------------------------------------------------- schemas
 
@@ -146,6 +147,7 @@ post("/reset-password", { summary: "Set a new password with a reset code", auth:
 
 get("/current-user", { summary: "The signed-in student with their loans, standing, hold and room bookings", auth: "user" }, user.getCurrentUser);
 post("/update-account-details", { summary: "Update profile fields and game ratings", auth: "user", body: UpdateProfileBody }, user.updateAccountDetails);
+get("/export-my-data", { summary: "A copy of everything kept about the signed-in student", auth: "user", limiter: exportLimiter }, user.exportMyData);
 post("/delete-account", { summary: "Delete the signed-in student's account (needs the password; nothing may be out)", auth: "user", limiter: passwordLimiter, body: DeleteAccountBody, tags: ["Auth"] }, user.deleteAccount);
 
 // ---------------------------------------------------------------- dashboard and equipment

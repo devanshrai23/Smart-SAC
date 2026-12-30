@@ -54,6 +54,27 @@ describe("StudentProfile", () => {
     expect(vi.mocked(api.post).mock.calls[0][1]).not.toHaveProperty("roll_no");
   });
 
+  it("saves a copy of the student's data as a file", async () => {
+    vi.mocked(api.get).mockImplementation(
+      answer({
+        "/users/current-user": me,
+        "/users/get-games": [],
+        "/users/get-conversations": [],
+        "/users/get-notifications?limit=30": { notifications: [], unread: 0 },
+        "/users/export-my-data": { account: { fullname: "Riya Sharma" } },
+      }) as typeof api.get
+    );
+    const file = vi.fn((_blob: Blob) => "blob:copy");
+    // jsdom has neither
+    Object.assign(URL, { createObjectURL: file, revokeObjectURL: vi.fn() });
+    const save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    renderPage(<StudentProfile />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Download my data" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(await file.mock.calls[0][0].text())).toEqual({ account: { fullname: "Riya Sharma" } });
+  });
+
   it("deletes the account only with the right password, then signs out here", async () => {
     vi.mocked(api.get).mockImplementation(
       answer({ "/users/current-user": me, "/users/get-games": [], "/users/get-conversations": [], "/users/get-notifications?limit=30": { notifications: [], unread: 0 } }) as typeof api.get

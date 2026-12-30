@@ -1,5 +1,6 @@
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
+import { EXPORT_MAX_ROWS } from "../config/policy.js";
 import { prisma } from "../db/index.js";
 import { publish } from "../lib/events.js";
 import { deliverAccountExists, deliverCode } from "../utils/mail.js";
@@ -255,6 +256,66 @@ export const deleteAccount = async (req, res) => {
     .clearCookie("accessToken", cookieOptions)
     .clearCookie("refreshToken", cookieOptions)
     .json(new ApiResponse(200, {}, "Account deleted"));
+};
+
+/** A copy of everything kept about the signed-in student. Passwords, codes and staff names stay out of it. */
+export const exportMyData = async (req, res) => {
+  const me = req.user.id;
+  const latest = { orderBy: { createdAt: "desc" }, take: EXPORT_MAX_ROWS };
+  const user = await prisma.user.findUnique({
+    where: { id: me },
+    select: {
+      ...USER_PUBLIC_FIELDS,
+      games: { select: { rating: true, game: { select: { name: true } } } },
+      blocksMade: { select: { blocked: { select: { fullname: true } } } },
+    },
+  });
+  const [loans, tickets, roomBookings, messages, notifications] = await Promise.all([
+    prisma.loan.findMany({
+      where: { roll_no: normalizeRollNo(user.roll_no) },
+      orderBy: { issuedAt: "desc" },
+      select: { issuedAt: true, dueAt: true, returnedAt: true, overrodeBlock: true, equipment: { select: { name: true } } },
+    }),
+    prisma.ticket.findMany({
+      where: { senderId: me },
+      ...latest,
+      select: {
+        kind: true, heading: true, content: true, status: true, requestedGame: true, requestedItem: true, createdAt: true, closedAt: true,
+        equipment: { select: { name: true } },
+        events: { where: { type: "comment" }, orderBy: { createdAt: "asc" }, select: { body: true, createdAt: true, authorUserId: true } },
+      },
+    }),
+    prisma.roomBooking.findMany({
+      where: { userId: me },
+      orderBy: { startsAt: "desc" },
+      select: { startsAt: true, endsAt: true, purpose: true, cancelledAt: true, room: { select: { name: true } } },
+    }),
+    prisma.message.findMany({
+      where: { OR: [{ senderId: me }, { receiverId: me }] },
+      ...latest,
+      select: { content: true, createdAt: true, sender: { select: { fullname: true } }, receiver: { select: { fullname: true } } },
+    }),
+    prisma.notification.findMany({ where: { userId: me }, orderBy: { createdAt: "desc" }, select: { title: true, body: true, createdAt: true, readAt: true } }),
+  ]);
+  const { games, blocksMade, ...account } = user;
+  const data = {
+    exportedAt: new Date(),
+    // False when there were more messages or tickets than EXPORT_MAX_ROWS and the oldest are left out
+    complete: messages.length < EXPORT_MAX_ROWS && tickets.length < EXPORT_MAX_ROWS,
+    account,
+    games: games.map((g) => ({ game: g.game.name, rating: g.rating })),
+    loans: loans.map(({ equipment, ...loan }) => ({ item: equipment?.name ?? null, ...loan })),
+    roomBookings: roomBookings.map(({ room, ...booking }) => ({ room: room.name, ...booking })),
+    tickets: tickets.map(({ equipment, events, ...ticket }) => ({
+      ...ticket,
+      item: equipment?.name ?? null,
+      replies: events.map((e) => ({ from: e.authorUserId === me ? "you" : "SAC desk", text: e.body, sentAt: e.createdAt })),
+    })),
+    messages: messages.reverse().map((m) => ({ from: m.sender.fullname, to: m.receiver.fullname, content: m.content, sentAt: m.createdAt })),
+    notifications,
+    blockedStudents: blocksMade.map((b) => b.blocked.fullname),
+  };
+  return res.status(200).json(new ApiResponse(200, data, "Your data"));
 };
 
 /** The signed-in student, plus what they have out and their borrowing standing */

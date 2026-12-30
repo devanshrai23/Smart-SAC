@@ -19,6 +19,7 @@ Developed as a DBMS group project.
 - **Tickets.** Report broken equipment or ask for new equipment, then follow a timeline of status changes and replies from the desk.
 - **Chat and Find players.** Message other students, see an unread badge on every page and read receipts, and find people by the games they play.
 - **Notifications.** In-app notifications for holds, due times, ticket replies, room changes and announcements. Due times also go out by email.
+- **Download my data.** From the Profile page: account, loans, bookings, tickets, messages and notifications in one JSON file.
 - **Delete my account.** From the Profile page, with the password. Messages, tickets, bookings and notifications go with it; loans stay under the roll number, and nothing may be out at the time.
 
 ### Desk staff
@@ -219,7 +220,7 @@ Defined once in `backend/src/config/policy.js`:
 | Chat | 30 messages a minute per student |
 | Requests per account | 60 changes and 600 reads a minute, 5 tickets an hour, 10 tries at the current password in 15 minutes, 10 live-update streams |
 | Unconfirmed sign-ups | Hold nothing (a newer sign-up with the same email, username, phone or roll number replaces them) and are deleted when their code expires |
-| Retention | History and notifications 90 days; sessions end 10 days after their last refresh, and at the latest 12 hours (staff) or 30 days (students) after signing in |
+| Retention | Item history and notifications 90 days; chat, closed tickets and past room bookings 1 year; returned loans 2 years; sessions end 10 days after their last refresh, and at the latest 12 hours (staff) or 30 days (students) after signing in |
 
 ---
 

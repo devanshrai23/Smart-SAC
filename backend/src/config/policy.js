@@ -31,6 +31,13 @@ export const ROOM_REMINDER_MINUTES = 15;
 /** History rows and notifications are kept this long */
 export const HISTORY_RETENTION_DAYS = 90;
 export const NOTIFICATION_RETENTION_DAYS = 90;
+/** Chat messages, closed tickets and past room bookings; returned loans stay longer */
+export const RECORD_RETENTION_DAYS = 365;
+export const LOAN_RETENTION_DAYS = 2 * 365;
+
+/** The most messages and tickets in one copy of a student's data, so a huge chat can't use up the memory */
+export const EXPORT_MAX_ROWS = 10_000;
+export const EXPORTS_PER_HOUR = 5;
 
 /** bcrypt cost for stored passwords: 1 more doubles the work for whoever steals them, and for each sign-in */
 export const PASSWORD_HASH_COST = 12;

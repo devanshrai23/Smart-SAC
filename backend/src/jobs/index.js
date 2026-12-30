@@ -9,8 +9,10 @@ import {
   DAY,
   DUE_SOON_MINUTES,
   HOLD_AGAIN_MINUTES,
+  LOAN_RETENTION_DAYS,
   MINUTE,
   NOTIFICATION_RETENTION_DAYS,
+  RECORD_RETENTION_DAYS,
   RESERVATION_REMINDER_MINUTES,
   ROOM_REMINDER_MINUTES,
 } from "../config/policy.js";
@@ -147,17 +149,24 @@ export const runReminders = async (now = new Date()) => ({
 
 /**
  * Deletes rows past their retention date (announcements, history, sessions, notifications older than
- * NOTIFICATION_RETENTION_DAYS; each announcement adds one per student) and sign-ups never confirmed
+ * NOTIFICATION_RETENTION_DAYS; each announcement adds one per student), old chat, closed tickets, room
+ * bookings and returned loans, and sign-ups never confirmed
  */
 export const runCleanup = async (now = new Date()) => {
-  const [announcements, history, unconfirmed, sessions, notifications, codeCounts, holds] = await Promise.all([
+  const daysAgo = (days) => new Date(now.getTime() - days * DAY);
+  const recordsBefore = { lte: daysAgo(RECORD_RETENTION_DAYS) };
+  const [announcements, history, unconfirmed, sessions, notifications, codeCounts, holds, messages, tickets, roomBookings, loans] = await Promise.all([
     prisma.announcement.deleteMany({ where: { expireAt: { lte: now } } }),
     prisma.equipmentHistory.deleteMany({ where: { expireAt: { lte: now } } }),
     prisma.user.deleteMany({ where: { isVerified: false, emailVerificationExpires: { lte: now } } }),
     prisma.session.deleteMany({ where: { expiresAt: { lte: now } } }),
-    prisma.notification.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - NOTIFICATION_RETENTION_DAYS * DAY) } } }),
-    prisma.emailCodeCount.deleteMany({ where: { since: { lte: new Date(now.getTime() - DAY) } } }),
+    prisma.notification.deleteMany({ where: { createdAt: { lte: daysAgo(NOTIFICATION_RETENTION_DAYS) } } }),
+    prisma.emailCodeCount.deleteMany({ where: { since: { lte: daysAgo(1) } } }),
     prisma.equipmentHold.deleteMany({ where: { heldAt: { lte: new Date(now.getTime() - HOLD_AGAIN_MINUTES * MINUTE) } } }),
+    prisma.message.deleteMany({ where: { createdAt: recordsBefore } }),
+    prisma.ticket.deleteMany({ where: { status: "closed", updatedAt: recordsBefore } }),
+    prisma.roomBooking.deleteMany({ where: { endsAt: recordsBefore } }),
+    prisma.loan.deleteMany({ where: { returnedAt: { lte: daysAgo(LOAN_RETENTION_DAYS) } } }),
   ]);
   if (announcements.count > 0) publish("announcement.changed", {}, { everyone: true });
   return {
@@ -168,6 +177,10 @@ export const runCleanup = async (now = new Date()) => {
     notifications: notifications.count,
     codeCounts: codeCounts.count,
     holds: holds.count,
+    messages: messages.count,
+    tickets: tickets.count,
+    roomBookings: roomBookings.count,
+    loans: loans.count,
   };
 };
 

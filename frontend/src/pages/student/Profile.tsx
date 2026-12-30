@@ -110,6 +110,32 @@ const ChangePassword = () => {
   );
 };
 
+/** Save everything the SAC keeps about this student as a file */
+const DownloadData = () => {
+  const download = useMutation({
+    mutationFn: () => api.get<unknown>("/users/export-my-data"),
+    onSuccess: (data) => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "smart-sac-my-data.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+  return (
+    <>
+      <p className="text-muted-foreground mb-4 max-w-prose">
+        Get a copy of your account, loans, bookings, tickets and messages. Chats, closed tickets and past bookings are deleted after a year, and returned loans after
+        two.
+      </p>
+      <Button variant="outline" disabled={download.isPending} onClick={() => download.mutate()}>
+        {download.isPending ? "Preparing…" : "Download my data"}
+      </Button>
+    </>
+  );
+};
+
 /** Delete the account after the password is confirmed; the server signs out every device */
 const DeleteAccount = () => {
   const { signedOut } = useAuth();
@@ -487,6 +513,13 @@ const StudentProfile = () => {
             <section aria-labelledby="password-heading">
               <SectionTitle id="password-heading">Password</SectionTitle>
               <ChangePassword />
+            </section>
+          )}
+
+          {!editMode && (
+            <section aria-labelledby="data-heading">
+              <SectionTitle id="data-heading">Your data</SectionTitle>
+              <DownloadData />
             </section>
           )}
 
